@@ -1,0 +1,10 @@
+# macOS and IDE files
+.DS_Store
+.vscode/
+xcuserdata/
+
+# Swift Package Manager build output
+.build/
+
+# Locally generated application bundles
+*.app/

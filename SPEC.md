@@ -1,0 +1,57 @@
+# Psycho
+
+## Objective
+
+Create a lightweight native macOS application that reduces distractions during focused study or work. The initial focus mode supports Japanese study.
+
+## Current scope
+
+- Create, select, rename, and delete focus modes through a sidebar-and-editor management window.
+- Edit modes as a draft; save changes explicitly or discard them with Cancel or the close control.
+- Save each mode's name, session duration, and allowed applications in `~/Documents/Psycho/config.json`, with a local `config.backup.json` copy beside it.
+- Start a session from 5 to 240 minutes.
+- Keep a compact, fixed-size Psycho window and a live menu-bar countdown.
+- Start with a Japanese Study mode that allows ChatGPT (`com.openai.chat`), Codex (`com.openai.codex`), Anki (`net.ankiweb.anki`), and Obsidian (`md.obsidian`).
+- Let the user choose installed non-system apps or enter an app bundle identifier manually.
+- Launch available allowed apps at the start of a session.
+- Monitor user-facing app launches and activations.
+- Hide a disallowed app, request a normal quit, and show a Psycho alert.
+- Show an original focus reminder in the alert for a disallowed app.
+- Allow a five-minute temporary break that automatically restores monitoring and restrictions.
+- Stop monitoring automatically when the timer ends or when Emergency Stop is used.
+- Package a transparent, filled purple heart app icon in the macOS application bundle.
+- Present every allowed application on the fixed home window in a card-based layout shared with Manage Modes; do not collapse extra apps into a count.
+- Show each allowed application's installed macOS icon on the home view and in the Manage Modes app picker, with a generic fallback for unavailable apps.
+- Open Manage Modes as an independent, movable macOS window instead of a modal sheet.
+- Let the user opt in to read today’s remaining Apple Calendar events for the local home dashboard. Request macOS Full Access (required to read event details) only from an explicit control; never create, edit, upload, or persist calendar events.
+
+## Technical stack
+
+- Swift
+- SwiftUI
+- AppKit and `NSWorkspace`
+- Foundation and `UserDefaults`
+- `~/Documents/Psycho/config.json` plus `config.backup.json` for local, human-readable mode storage and backup
+- No external dependencies, backend, database, or network service
+
+## Safety requirements
+
+- Never terminate system processes or background agents.
+- Never call `forceTerminate()`.
+- Request only a normal application termination, which may allow the app to show its own save dialog.
+- Do not modify macOS security settings or require root privileges.
+- Keep Emergency Stop available and remove all restrictions at session end.
+
+## Known limitation
+
+Psycho observes apps after they launch or become active. It cannot prevent a user app from launching at the operating-system level without managed-device controls or elevated privileges.
+
+## Configuration storage
+
+Psycho stores its working configuration at `~/Documents/Psycho/config.json` and writes `~/Documents/Psycho/config.backup.json` on every explicit save. The root `config.json` is a public-safe template used only to seed a first run; personal settings are never mirrored into the repository. On first launch after this change, Psycho migrates a prior Application Support configuration into Documents.
+
+## Non-goals for this release
+
+- Website or browser-tab restrictions
+- Internet, website category, or URL-keyword filtering
+- Cloud synchronization, user accounts, AI integration, or usage analytics

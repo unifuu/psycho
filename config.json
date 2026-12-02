@@ -1,0 +1,29 @@
+{
+  "modes" : [
+    {
+      "allowedApplications" : [
+        {
+          "bundleIdentifier" : "com.openai.chat",
+          "name" : "ChatGPT"
+        },
+        {
+          "bundleIdentifier" : "com.openai.codex",
+          "name" : "Codex"
+        },
+        {
+          "bundleIdentifier" : "net.ankiweb.anki",
+          "name" : "Anki"
+        },
+        {
+          "bundleIdentifier" : "md.obsidian",
+          "name" : "Obsidian"
+        }
+      ],
+      "durationMinutes" : 60,
+      "id" : "4D92E89A-817A-4D5D-8B10-6757A2CB74A8",
+      "name" : "Japanese Study"
+    }
+  ],
+  "selectedModeID" : "4D92E89A-817A-4D5D-8B10-6757A2CB74A8",
+  "version" : 1
+}
