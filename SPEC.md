@@ -8,9 +8,9 @@ Create a lightweight native macOS application that reduces distractions during f
 
 - Create, select, rename, and delete focus modes through a sidebar-and-editor management window.
 - Edit modes as a draft; save changes explicitly or discard them with Cancel or the close control.
-- Save each mode's name, session duration, and allowed applications in `~/Documents/Psycho/config.json`, with a local `config.backup.json` copy beside it.
-- Start a session from 5 to 240 minutes.
-- Keep a compact, fixed-size Psycho window and a live menu-bar countdown.
+- Save each mode's name and allowed applications in `~/Documents/Psycho/config.json`, with a local `config.backup.json` copy beside it.
+- Set a session end time from the home dashboard, then count down from the current time to that selected end time.
+- Show a fixed 420 × 500-point dashboard when idle. During an active session, collapse it to a fixed 248 × 56-point window that shows only the mode title and rounded-up whole minutes remaining; retain the live menu-bar countdown.
 - Start with a Japanese Study mode that allows ChatGPT (`com.openai.chat`), Codex (`com.openai.codex`), Anki (`net.ankiweb.anki`), and Obsidian (`md.obsidian`).
 - Let the user choose installed non-system apps or enter an app bundle identifier manually.
 - Launch available allowed apps at the start of a session.

@@ -59,7 +59,7 @@ struct ModeManagerView: View {
                 ForEach(editableModes) { mode in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(mode.name)
-                        Text("\(mode.durationMinutes) min · \(mode.allowedApplications.count) apps")
+                        Text("\(mode.allowedApplications.count) apps")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -84,7 +84,7 @@ struct ModeManagerView: View {
 
     @ViewBuilder
     private var modeEditor: some View {
-        if let mode = selectedMode {
+        if selectedMode != nil {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -102,15 +102,6 @@ struct ModeManagerView: View {
 
                 TextField("Mode name", text: modeNameBinding)
                     .textFieldStyle(.roundedBorder)
-
-                HStack {
-                    Label("Session length", systemImage: "timer")
-                    Spacer()
-                    Stepper("\(mode.durationMinutes) min", value: durationBinding, in: 5...240, step: 5)
-                        .fixedSize()
-                }
-                .padding(12)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Allowed applications")
@@ -173,13 +164,6 @@ struct ModeManagerView: View {
         )
     }
 
-    private var durationBinding: Binding<Int> {
-        Binding(
-            get: { selectedMode?.durationMinutes ?? 60 },
-            set: { newDuration in updateSelectedMode { $0.durationMinutes = newDuration } }
-        )
-    }
-
     private func allowedBinding(for application: FocusApplication) -> Binding<Bool> {
         Binding(
             get: { selectedMode?.allowedApplications.contains(where: { $0.bundleIdentifier == application.bundleIdentifier }) ?? false },
@@ -205,7 +189,7 @@ struct ModeManagerView: View {
 
     private func createMode() {
         let source = selectedMode ?? editableModes[0]
-        let mode = StudyMode(id: UUID(), name: "New Mode", durationMinutes: source.durationMinutes, allowedApplications: source.allowedApplications)
+        let mode = StudyMode(id: UUID(), name: "New Mode", allowedApplications: source.allowedApplications)
         editableModes.append(mode)
         selectedModeID = mode.id
     }

@@ -18,7 +18,7 @@ struct PsychoApp: App {
     var body: some Scene {
         WindowGroup("Psycho") {
             ContentView(session: session, modeStore: modeStore, calendarReader: calendarReader)
-                .background(FixedWindowConfiguration())
+                .background(FixedWindowConfiguration(isSessionActive: session.isActive))
         }
         .windowResizability(.contentSize)
 
@@ -43,12 +43,28 @@ struct ContentView: View {
     @ObservedObject var modeStore: ModeStore
     @ObservedObject var calendarReader: CalendarReader
     @Environment(\.openWindow) private var openWindow
+    @State private var isShowingEndTimePicker = false
 
     private var displayedMode: StudyMode? {
         session.activeMode ?? modeStore.selectedMode
     }
 
+    private var canStartSelectedMode: Bool {
+        modeStore.selectedMode != nil && session.canStartSession
+    }
+
     var body: some View {
+        Group {
+            if session.isActive {
+                activeSessionView
+            } else {
+                dashboardView
+            }
+        }
+        .frame(width: session.isActive ? 248 : 420, height: session.isActive ? 56 : 500)
+    }
+
+    private var dashboardView: some View {
         VStack(spacing: 0) {
             header
             Divider()
@@ -72,7 +88,37 @@ struct ContentView: View {
             Divider()
             footer
         }
-        .frame(width: 420, height: 500)
+    }
+
+    private var activeSessionView: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Text(session.activeMode?.name ?? "Focus Session")
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(session.minutesRemainingText)
+                    .font(.system(size: 25, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity)
+            .frame(height: 46)
+
+            GeometryReader { geometry in
+                Capsule()
+                    .fill(.quaternary)
+                    .overlay(alignment: .leading) {
+                        Capsule()
+                            .fill(.tint)
+                            .frame(width: geometry.size.width * session.remainingProgress)
+                    }
+            }
+            .frame(height: 6)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 4)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var header: some View {
@@ -85,14 +131,21 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Psycho")
                     .font(.title3.bold())
-                Text(session.statusText)
-                    .font(.footnote)
-                    .foregroundStyle(session.isActive ? .green : .secondary)
             }
             Spacer()
-            Text(session.timeRemainingText)
-                .font(.system(size: 26, weight: .semibold, design: .rounded))
-                .monospacedDigit()
+            Button {
+                session.prepareEndTime()
+                isShowingEndTimePicker = true
+            } label: {
+                Text(session.selectedEndTimeText)
+                    .font(.system(size: 26, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Set session end time")
+            .popover(isPresented: $isShowingEndTimePicker, arrowEdge: .bottom) {
+                endTimePicker
+            }
         }
         .padding(20)
     }
@@ -100,49 +153,61 @@ struct ContentView: View {
     @ViewBuilder
     private var modeSection: some View {
         if let mode = displayedMode {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("CURRENT MODE")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Text(mode.name)
-                            .font(.title3.bold())
-                        Label("\(mode.durationMinutes)-minute session", systemImage: "timer")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label("CURRENT MODE", systemImage: "square.grid.2x2")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
                     Spacer()
-                    Menu {
-                        ForEach(modeStore.modes) { candidate in
-                            Button {
-                                modeStore.selectedModeID = candidate.id
-                            } label: {
-                                if candidate.id == modeStore.selectedModeID {
-                                    Label(candidate.name, systemImage: "checkmark")
-                                } else {
-                                    Text(candidate.name)
-                                }
-                            }
-                        }
+                    Button {
+                        openWindow(id: "mode-manager")
                     } label: {
-                        Label("Switch", systemImage: "arrow.left.arrow.right")
+                        Label("Manage", systemImage: "slider.horizontal.3")
                     }
-                    .disabled(session.isActive)
+                    .buttonStyle(.borderless)
                 }
 
-                ProgressView(value: session.progress)
-                    .tint(.accentColor)
+                Menu {
+                    ForEach(modeStore.modes) { candidate in
+                        Button {
+                            modeStore.selectedModeID = candidate.id
+                        } label: {
+                            if candidate.id == modeStore.selectedModeID {
+                                Label(candidate.name, systemImage: "checkmark")
+                            } else {
+                                Text(candidate.name)
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(mode.name)
+                            .font(.headline)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .disabled(session.isActive)
 
                 Divider()
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("ALLOWED APPLICATIONS")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text("Every allowed app for this mode is listed below.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    HStack {
+                        Text("ALLOWED APPLICATIONS")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(mode.allowedApplications.count) allowed")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
 
                     ForEach(mode.allowedApplications) { app in
                         HStack(spacing: 9) {
@@ -162,10 +227,11 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
             }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
         } else {
             ContentUnavailableView("No Mode Selected", systemImage: "square.stack.3d.up", description: Text("Create a mode to configure your focus session."))
         }
@@ -194,21 +260,53 @@ struct ContentView: View {
                 }
                 .keyboardShortcut(.cancelAction)
             } else {
+                Spacer()
                 Button("Start Session") {
                     if let mode = modeStore.selectedMode {
                         session.start(mode: mode)
                     }
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .font(.headline)
                 .keyboardShortcut(.defaultAction)
-                .disabled(modeStore.selectedMode == nil)
-                Spacer()
-                Button("Manage Modes") {
-                    openWindow(id: "mode-manager")
-                }
+                .disabled(!canStartSelectedMode)
             }
         }
         .padding(16)
+    }
+
+    private var endTimePicker: some View {
+        VStack(spacing: 14) {
+            Text("Session End Time")
+                .font(.headline)
+            HStack(spacing: 16) {
+                Button {
+                    session.adjustEndTime(by: -30)
+                } label: {
+                    Image(systemName: "minus.circle.fill")
+                        .font(.title2)
+                }
+                .buttonStyle(.plain)
+
+                Text(session.selectedEndTimeText)
+                    .font(.system(size: 28, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .frame(minWidth: 84)
+
+                Button {
+                    session.adjustEndTime(by: 30)
+                } label: {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.title2)
+                }
+                .buttonStyle(.plain)
+            }
+            Text("Adjust in 30-minute steps.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .padding(20)
     }
 
     private var calendarSection: some View {
@@ -309,6 +407,8 @@ struct MenuBarView: View {
 }
 
 private struct FixedWindowConfiguration: NSViewRepresentable {
+    let isSessionActive: Bool
+
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
         DispatchQueue.main.async {
@@ -323,13 +423,22 @@ private struct FixedWindowConfiguration: NSViewRepresentable {
 
     private func configure(_ window: NSWindow?) {
         guard let window else { return }
-        let fixedSize = NSSize(width: 420, height: 500)
+        let fixedSize = isSessionActive ? NSSize(width: 248, height: 56) : NSSize(width: 420, height: 500)
         window.title = "Psycho"
         window.setContentSize(fixedSize)
         window.minSize = fixedSize
         window.maxSize = fixedSize
         window.styleMask.remove(.resizable)
         window.collectionBehavior.remove(.fullScreenPrimary)
+        if isSessionActive {
+            window.level = .floating
+            window.collectionBehavior.insert(.canJoinAllSpaces)
+            window.hidesOnDeactivate = false
+        } else {
+            window.level = .normal
+            window.collectionBehavior.remove(.canJoinAllSpaces)
+            window.hidesOnDeactivate = false
+        }
         window.standardWindowButton(.zoomButton)?.isHidden = true
     }
 }

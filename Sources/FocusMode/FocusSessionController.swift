@@ -16,14 +16,18 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
     }
 
     @Published private(set) var isActive = false
-    @Published private(set) var remainingSeconds = 60 * 60
+    @Published private(set) var remainingSeconds = 0
     @Published private(set) var lastRestrictedApplication: String?
     @Published private(set) var activeMode: StudyMode?
     @Published private(set) var isPaused = false
     @Published private(set) var breakRemainingSeconds = 0
+    @Published private(set) var selectedEndDate: Date?
+    @Published private(set) var suggestedEndDate: Date
 
-    private var sessionLength = 60 * 60
+    private var sessionLength = 1
+    private var sessionEndDate: Date?
     private var ticker: Timer?
+    private var suggestedEndTimeTicker: Timer?
     private var observers: [NSObjectProtocol] = []
     private var isPresentingRestrictionAlert = false
     private let workspace = NSWorkspace.shared
@@ -33,28 +37,50 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
         String(format: "%02d:%02d", remainingSeconds / 60, remainingSeconds % 60)
     }
 
-    var progress: Double {
-        1 - Double(remainingSeconds) / Double(sessionLength)
+    var minutesRemainingText: String {
+        let minutes = Int(ceil(Double(remainingSeconds) / 60))
+        return "\(max(minutes, 0)) min"
     }
 
-    var statusText: String {
-        if isPaused { return "Break active — restrictions will resume automatically" }
-        return isActive ? "Restrictions are active" : "Ready to focus"
+    var progress: Double {
+        min(max(1 - Double(remainingSeconds) / Double(sessionLength), 0), 1)
+    }
+
+    var remainingProgress: Double {
+        min(max(Double(remainingSeconds) / Double(sessionLength), 0), 1)
     }
 
     var breakRemainingText: String {
         String(format: "%02d:%02d", breakRemainingSeconds / 60, breakRemainingSeconds % 60)
     }
 
+    var selectedEndTimeText: String {
+        Self.endTimeFormatter.string(from: endDateForSession)
+    }
+
+    var canStartSession: Bool {
+        endDateForSession > Date()
+    }
+
     init() {
+        suggestedEndDate = Self.nextWholeHour(after: Date())
         // A crash or quit must never leave the interface claiming restrictions are active.
         defaults.set(false, forKey: "focusModeSessionActive")
+        startSuggestedEndTimeTicker()
+    }
+
+    deinit {
+        suggestedEndTimeTicker?.invalidate()
     }
 
     func start(mode: StudyMode) {
         guard !isActive else { return }
+        let now = Date()
+        let endDate = endDateForSession
+        guard endDate > now else { return }
         activeMode = mode
-        sessionLength = mode.durationMinutes * 60
+        sessionEndDate = endDate
+        sessionLength = max(secondsRemaining(until: endDate, from: now), 1)
         remainingSeconds = sessionLength
         lastRestrictedApplication = nil
         isActive = true
@@ -72,6 +98,9 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
         removeWorkspaceObservers()
         isActive = false
         activeMode = nil
+        sessionEndDate = nil
+        selectedEndDate = nil
+        refreshSuggestedEndTime()
         isPaused = false
         breakRemainingSeconds = 0
         defaults.set(false, forKey: "focusModeSessionActive")
@@ -89,13 +118,69 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
                     self.breakRemainingSeconds -= 1
                 }
             }
-            if self.remainingSeconds <= 1 {
-                self.stop(reason: .completed)
-            } else {
-                self.remainingSeconds -= 1
-            }
+            self.updateCountdown()
         }
     }
+
+    func prepareEndTime(now: Date = Date()) {
+        guard selectedEndDate == nil || !canStartSession else { return }
+        selectedEndDate = Self.nextWholeHour(after: now)
+    }
+
+    func adjustEndTime(by minutes: Int) {
+        prepareEndTime()
+        guard let selectedEndDate else { return }
+        let adjustedDate = Calendar.current.date(byAdding: .minute, value: minutes, to: selectedEndDate)
+        guard let adjustedDate, adjustedDate > Date() else { return }
+        self.selectedEndDate = adjustedDate
+    }
+
+    private func updateCountdown() {
+        guard let sessionEndDate else { return }
+        let seconds = secondsRemaining(until: sessionEndDate, from: Date())
+        remainingSeconds = seconds
+        if seconds == 0 {
+            stop(reason: .completed)
+        }
+    }
+
+    private func secondsRemaining(until endDate: Date, from now: Date) -> Int {
+        Int(ceil(max(endDate.timeIntervalSince(now), 0)))
+    }
+
+    private var endDateForSession: Date {
+        selectedEndDate ?? suggestedEndDate
+    }
+
+    private func startSuggestedEndTimeTicker() {
+        suggestedEndTimeTicker?.invalidate()
+        suggestedEndTimeTicker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            self?.refreshSuggestedEndTime()
+        }
+    }
+
+    private func refreshSuggestedEndTime() {
+        guard selectedEndDate == nil else { return }
+        let nextEndDate = Self.nextWholeHour(after: Date())
+        guard nextEndDate != suggestedEndDate else { return }
+        suggestedEndDate = nextEndDate
+    }
+
+    private static func nextWholeHour(after date: Date) -> Date {
+        Calendar.current.nextDate(
+            after: date,
+            matching: DateComponents(minute: 0, second: 0),
+            matchingPolicy: .nextTime,
+            direction: .forward
+        ) ?? date.addingTimeInterval(60 * 60)
+    }
+
+    private static let endTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
 
     func pauseRestrictions(for seconds: Int = 5 * 60) {
         guard isActive, !isPaused else { return }

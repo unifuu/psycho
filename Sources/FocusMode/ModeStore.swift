@@ -12,7 +12,6 @@ struct FocusApplication: Codable, Hashable, Identifiable {
 struct StudyMode: Codable, Hashable, Identifiable {
     var id: UUID
     var name: String
-    var durationMinutes: Int
     var allowedApplications: [FocusApplication]
 }
 
@@ -57,7 +56,6 @@ final class ModeStore: ObservableObject {
             var mode = mode
             let name = mode.name.trimmingCharacters(in: .whitespacesAndNewlines)
             mode.name = name.isEmpty ? "Untitled Mode" : name
-            mode.durationMinutes = min(max(mode.durationMinutes, 5), 240)
             return mode
         }
         self.selectedModeID = selectedModeID
@@ -126,10 +124,11 @@ final class ModeStore: ObservableObject {
         return try? JSONDecoder().decode(PsychoConfiguration.self, from: data)
     }
 
-    private static func normalized(_ configuration: PsychoConfiguration) -> PsychoConfiguration {
+    private static func normalized(_ loadedConfiguration: PsychoConfiguration) -> PsychoConfiguration {
+        var configuration = loadedConfiguration
+        configuration.version = 3
         guard !configuration.modes.isEmpty else { return defaultConfiguration() }
         guard configuration.modes.contains(where: { $0.id == configuration.selectedModeID }) else {
-            var configuration = configuration
             configuration.selectedModeID = configuration.modes[0].id
             return configuration
         }
@@ -147,10 +146,9 @@ final class ModeStore: ObservableObject {
         let mode = StudyMode(
             id: UUID(uuidString: "4D92E89A-817A-4D5D-8B10-6757A2CB74A8")!,
             name: "Japanese Study",
-            durationMinutes: 60,
             allowedApplications: defaultApplications
         )
-        return PsychoConfiguration(version: 1, selectedModeID: mode.id, modes: [mode])
+        return PsychoConfiguration(version: 3, selectedModeID: mode.id, modes: [mode])
     }
 }
 
