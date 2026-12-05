@@ -6,18 +6,31 @@ struct PsychoApp: App {
     @StateObject private var modeStore: ModeStore
     @StateObject private var session: FocusSessionController
     @StateObject private var calendarReader: CalendarReader
+    @StateObject private var agentAccess: AgentAccessStore
+    @StateObject private var localConnector: LocalConnectorServer
 
     init() {
-        _modeStore = StateObject(wrappedValue: ModeStore())
-        _session = StateObject(wrappedValue: FocusSessionController())
+        let modeStore = ModeStore()
+        let session = FocusSessionController()
+        let agentAccess = AgentAccessStore()
+        let agentControl = AgentControlService(modeStore: modeStore, session: session, accessStore: agentAccess)
+        _modeStore = StateObject(wrappedValue: modeStore)
+        _session = StateObject(wrappedValue: session)
         _calendarReader = StateObject(wrappedValue: CalendarReader())
+        _agentAccess = StateObject(wrappedValue: agentAccess)
+        _localConnector = StateObject(wrappedValue: LocalConnectorServer(accessStore: agentAccess, controlService: agentControl))
         // A regular activation policy is required for the app to remain visible in Dock.
         NSApplication.shared.setActivationPolicy(.regular)
     }
 
     var body: some Scene {
         WindowGroup("Psycho") {
-            ContentView(session: session, modeStore: modeStore, calendarReader: calendarReader)
+            ContentView(
+                session: session,
+                modeStore: modeStore,
+                calendarReader: calendarReader,
+                agentAccess: agentAccess
+            )
                 .background(FixedWindowConfiguration(isSessionActive: session.isActive))
         }
         .windowResizability(.contentSize)
@@ -26,6 +39,12 @@ struct PsychoApp: App {
             ModeManagerView(modeStore: modeStore)
         }
         .defaultSize(width: 760, height: 580)
+        .windowResizability(.contentSize)
+
+        Window("Agent Access", id: "agent-access") {
+            AgentAccessView(accessStore: agentAccess, connector: localConnector)
+        }
+        .defaultSize(width: 540, height: 620)
         .windowResizability(.contentSize)
 
         MenuBarExtra {
@@ -42,6 +61,7 @@ struct ContentView: View {
     @ObservedObject var session: FocusSessionController
     @ObservedObject var modeStore: ModeStore
     @ObservedObject var calendarReader: CalendarReader
+    @ObservedObject var agentAccess: AgentAccessStore
     @Environment(\.openWindow) private var openWindow
     @State private var isShowingEndTimePicker = false
 
@@ -165,6 +185,14 @@ struct ContentView: View {
                         Label("Manage", systemImage: "slider.horizontal.3")
                     }
                     .buttonStyle(.borderless)
+                    Button {
+                        openWindow(id: "agent-access")
+                    } label: {
+                        Image(systemName: "point.3.connected.trianglepath.dotted")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Open Agent Access")
+                    .help(agentAccess.isEnabled ? "Agent Access is enabled" : "Open Agent Access")
                 }
 
                 Menu {

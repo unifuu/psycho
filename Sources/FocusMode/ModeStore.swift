@@ -38,10 +38,10 @@ final class ModeStore: ObservableObject {
     }
 
     init() {
-        storageURL = Self.documentsConfigurationURL()
-        backupURL = Self.documentsBackupURL()
+        storageURL = Self.applicationSupportConfigurationURL()
+        backupURL = Self.applicationSupportBackupURL()
         let loadedConfiguration = Self.loadConfiguration(from: storageURL)
-            ?? Self.loadConfiguration(from: Self.legacyApplicationSupportURL())
+            ?? Self.loadConfiguration(from: Self.documentsConfigurationURL())
             ?? Self.seedConfiguration()
             ?? Self.defaultConfiguration()
         let configuration = Self.normalized(loadedConfiguration)
@@ -92,21 +92,21 @@ final class ModeStore: ObservableObject {
         try? data.write(to: backupURL, options: .atomic)
     }
 
-    private static func documentsDirectoryURL() -> URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    private static func applicationSupportDirectoryURL() -> URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Psycho", isDirectory: true)
     }
 
+    private static func applicationSupportConfigurationURL() -> URL {
+        applicationSupportDirectoryURL().appendingPathComponent("config.json")
+    }
+
+    private static func applicationSupportBackupURL() -> URL {
+        applicationSupportDirectoryURL().appendingPathComponent("config.backup.json")
+    }
+
     private static func documentsConfigurationURL() -> URL {
-        documentsDirectoryURL().appendingPathComponent("config.json")
-    }
-
-    private static func documentsBackupURL() -> URL {
-        documentsDirectoryURL().appendingPathComponent("config.backup.json")
-    }
-
-    private static func legacyApplicationSupportURL() -> URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Psycho", isDirectory: true)
             .appendingPathComponent("config.json")
     }

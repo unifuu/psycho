@@ -10,7 +10,15 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "FocusMode",
-            linkerSettings: [.linkedFramework("EventKit")]
+            linkerSettings: [
+                .linkedFramework("EventKit"),
+                .linkedFramework("Network"),
+                .linkedFramework("Security")
+            ]
+        ),
+        .testTarget(
+            name: "FocusModeTests",
+            dependencies: ["FocusMode"]
         )
     ]
 )

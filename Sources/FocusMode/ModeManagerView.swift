@@ -6,8 +6,7 @@ struct ModeManagerView: View {
     @State private var editableModes: [StudyMode] = []
     @State private var selectedModeID: UUID?
     @State private var applicationCatalog: [FocusApplication] = []
-    @State private var customApplicationName = ""
-    @State private var customBundleIdentifier = ""
+    @State private var applicationSearchQuery = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -65,12 +64,25 @@ struct ModeManagerView: View {
                     }
                     .tag(mode.id)
                 }
+                .onMove(perform: moveModes)
             }
             .listStyle(.sidebar)
             HStack {
                 Button(action: createMode) {
                     Label("New", systemImage: "plus")
                 }
+                Button(action: moveSelectedModeUp) {
+                    Image(systemName: "arrow.up")
+                }
+                .disabled(!canMoveSelectedModeUp)
+                .accessibilityLabel("Move selected mode up")
+                .help("Move selected mode up")
+                Button(action: moveSelectedModeDown) {
+                    Image(systemName: "arrow.down")
+                }
+                .disabled(!canMoveSelectedModeDown)
+                .accessibilityLabel("Move selected mode down")
+                .help("Move selected mode down")
                 Button(role: .destructive, action: deleteSelectedMode) {
                     Image(systemName: "trash")
                 }
@@ -109,27 +121,24 @@ struct ModeManagerView: View {
                     Text("System apps and background processes remain available.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    List(applicationCatalog) { application in
-                        Toggle(isOn: allowedBinding(for: application)) {
-                            HStack(spacing: 9) {
-                                ApplicationIcon(application: application, size: 26)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(application.name)
-                                    Text(application.bundleIdentifier)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
+                    TextField("Search apps", text: $applicationSearchQuery)
+                        .textFieldStyle(.roundedBorder)
+                    List(filteredApplicationCatalog) { application in
+                        HStack(alignment: .center, spacing: 9) {
+                            Toggle("", isOn: allowedBinding(for: application))
+                                .toggleStyle(.checkbox)
+                                .labelsHidden()
+                                .accessibilityLabel(application.name)
+                            ApplicationIcon(application: application, size: 26)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(application.name)
+                                Text(application.bundleIdentifier)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
                     .frame(maxHeight: .infinity)
-                }
-
-                HStack(spacing: 8) {
-                    TextField("App name", text: $customApplicationName)
-                    TextField("Bundle identifier", text: $customBundleIdentifier)
-                    Button("Add", action: addCustomApplication)
-                        .disabled(customApplicationName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || customBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .padding(24)
@@ -155,6 +164,30 @@ struct ModeManagerView: View {
     private var selectedMode: StudyMode? {
         guard let selectedModeID else { return nil }
         return editableModes.first(where: { $0.id == selectedModeID })
+    }
+
+    private var filteredApplicationCatalog: [FocusApplication] {
+        let query = applicationSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return applicationCatalog }
+        return applicationCatalog.filter {
+            $0.name.localizedCaseInsensitiveContains(query)
+                || $0.bundleIdentifier.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    private var selectedModeIndex: Int? {
+        guard let selectedModeID else { return nil }
+        return editableModes.firstIndex(where: { $0.id == selectedModeID })
+    }
+
+    private var canMoveSelectedModeUp: Bool {
+        guard let selectedModeIndex else { return false }
+        return selectedModeIndex > 0
+    }
+
+    private var canMoveSelectedModeDown: Bool {
+        guard let selectedModeIndex else { return false }
+        return selectedModeIndex < editableModes.count - 1
     }
 
     private var modeNameBinding: Binding<String> {
@@ -203,26 +236,25 @@ struct ModeManagerView: View {
         self.selectedModeID = editableModes[max(0, index - 1)].id
     }
 
+    private func moveModes(from source: IndexSet, to destination: Int) {
+        editableModes.move(fromOffsets: source, toOffset: destination)
+    }
+
+    private func moveSelectedModeUp() {
+        guard let selectedModeIndex, selectedModeIndex > 0 else { return }
+        editableModes.swapAt(selectedModeIndex, selectedModeIndex - 1)
+    }
+
+    private func moveSelectedModeDown() {
+        guard let selectedModeIndex, selectedModeIndex < editableModes.count - 1 else { return }
+        editableModes.swapAt(selectedModeIndex, selectedModeIndex + 1)
+    }
+
     private func updateSelectedMode(_ update: (inout StudyMode) -> Void) {
         guard let selectedModeID,
               let index = editableModes.firstIndex(where: { $0.id == selectedModeID })
         else { return }
         update(&editableModes[index])
-    }
-
-    private func addCustomApplication() {
-        let name = customApplicationName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let identifier = customBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !identifier.isEmpty else { return }
-        let application = FocusApplication(name: name, bundleIdentifier: identifier)
-        updateSelectedMode { mode in
-            guard !mode.allowedApplications.contains(where: { $0.bundleIdentifier == identifier }) else { return }
-            mode.allowedApplications.append(application)
-            mode.allowedApplications.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        }
-        customApplicationName = ""
-        customBundleIdentifier = ""
-        refreshCatalog()
     }
 
     private func refreshCatalog() {

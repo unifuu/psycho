@@ -74,10 +74,14 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
     }
 
     func start(mode: StudyMode) {
-        guard !isActive else { return }
+        _ = start(mode: mode, endingAt: endDateForSession)
+    }
+
+    @discardableResult
+    func start(mode: StudyMode, endingAt endDate: Date) -> Bool {
+        guard !isActive else { return false }
         let now = Date()
-        let endDate = endDateForSession
-        guard endDate > now else { return }
+        guard endDate > now else { return false }
         activeMode = mode
         sessionEndDate = endDate
         sessionLength = max(secondsRemaining(until: endDate, from: now), 1)
@@ -89,6 +93,7 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
         restrictCurrentlyRunningApplications()
         launchAvailableStudyApps(for: mode)
         startTicker()
+        return true
     }
 
     func stop(reason: StopReason = .user) {

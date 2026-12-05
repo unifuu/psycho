@@ -6,13 +6,13 @@ Create a lightweight native macOS application that reduces distractions during f
 
 ## Current scope
 
-- Create, select, rename, and delete focus modes through a sidebar-and-editor management window.
+- Create, select, rename, delete, and reorder focus modes through a sidebar-and-editor management window.
 - Edit modes as a draft; save changes explicitly or discard them with Cancel or the close control.
-- Save each mode's name and allowed applications in `~/Documents/Psycho/config.json`, with a local `config.backup.json` copy beside it.
+- Save each mode's name and allowed applications in `~/Library/Application Support/Psycho/config.json`, with a local `config.backup.json` copy beside it.
 - Set a session end time from the home dashboard, then count down from the current time to that selected end time.
 - Show a fixed 420 × 500-point dashboard when idle. During an active session, collapse it to a fixed 248 × 56-point window that shows only the mode title and rounded-up whole minutes remaining; retain the live menu-bar countdown.
 - Start with a Japanese Study mode that allows ChatGPT (`com.openai.chat`), Codex (`com.openai.codex`), Anki (`net.ankiweb.anki`), and Obsidian (`md.obsidian`).
-- Let the user choose installed non-system apps or enter an app bundle identifier manually.
+- Let the user search and choose installed non-system apps.
 - Launch available allowed apps at the start of a session.
 - Monitor user-facing app launches and activations.
 - Hide a disallowed app, request a normal quit, and show a Psycho alert.
@@ -24,15 +24,17 @@ Create a lightweight native macOS application that reduces distractions during f
 - Show each allowed application's installed macOS icon on the home view and in the Manage Modes app picker, with a generic fallback for unavailable apps.
 - Open Manage Modes as an independent, movable macOS window instead of a modal sheet.
 - Let the user opt in to read today’s remaining Apple Calendar events for the local home dashboard. Request macOS Full Access (required to read event details) only from an explicit control; never create, edit, upload, or persist calendar events.
+- Let the user opt in to a local, authenticated agent-control connector for Meta Muse and other MCP-capable clients. It may list mode names and IDs, report session status, and start a configured mode for a bounded duration; it may not edit modes, return allowlisted applications or Calendar data, pause restrictions, or stop a session.
 
 ## Technical stack
 
 - Swift
 - SwiftUI
 - AppKit and `NSWorkspace`
-- Foundation and `UserDefaults`
-- `~/Documents/Psycho/config.json` plus `config.backup.json` for local, human-readable mode storage and backup
-- No external dependencies, backend, database, or network service
+- Foundation, `UserDefaults`, Network, and Security
+- `~/Library/Application Support/Psycho/config.json` plus `config.backup.json` for local, human-readable mode storage and backup
+- A loopback-only HTTP and MCP connector at `127.0.0.1:45187`, protected by a Keychain-backed bearer token and disabled by default
+- No external dependencies, hosted backend, database, cloud synchronization, or public listener
 
 ## Safety requirements
 
@@ -41,6 +43,9 @@ Create a lightweight native macOS application that reduces distractions during f
 - Request only a normal application termination, which may allow the app to show its own save dialog.
 - Do not modify macOS security settings or require root privileges.
 - Keep Emergency Stop available and remove all restrictions at session end.
+- Treat `start_session` as a sensitive write: validate that the requested persisted mode exists, require a duration from 5 through 720 minutes, and reject a request while another session is active.
+- Keep the session controller as the sole authority for app restrictions, timer completion, five-minute breaks, and Emergency Stop. Agent control must not bypass any of them.
+- Bind agent control to loopback only; never make Psycho itself listen on a public network interface. Store its revocable bearer token in the macOS Keychain, never in `config.json`, logs, or repository files.
 
 ## Known limitation
 
@@ -48,10 +53,18 @@ Psycho observes apps after they launch or become active. It cannot prevent a use
 
 ## Configuration storage
 
-Psycho stores its working configuration at `~/Documents/Psycho/config.json` and writes `~/Documents/Psycho/config.backup.json` on every explicit save. The root `config.json` is a public-safe template used only to seed a first run; personal settings are never mirrored into the repository. On first launch after this change, Psycho migrates a prior Application Support configuration into Documents.
+Psycho stores its working configuration at `~/Library/Application Support/Psycho/config.json` and writes `~/Library/Application Support/Psycho/config.backup.json` on every explicit save. The root `config.json` is a public-safe template used only to seed a first run; personal settings are never mirrored into the repository. On first launch after this change, Psycho imports any prior Documents configuration into Application Support.
+
+## Agent control and Meta Muse
+
+Agent control is off by default and is configured from Psycho’s Agent Access window. When enabled, Psycho starts an authenticated listener only on `127.0.0.1:45187`; it exposes `GET /v1/modes`, `GET /v1/session`, `POST /v1/sessions`, and `POST /mcp`. The start endpoint accepts only a persisted mode ID and a 5–720 minute duration. A caller can provide an idempotency key so a lost successful response is not retried as a new start. It launches the normal session flow, including allowed-app launch, post-launch monitoring, the timer, five-minute breaks, automatic cleanup, and Emergency Stop.
+
+The connector returns only focus mode IDs/names and non-sensitive session state. It never returns Calendar events, installed-app lists, application allowlists, configuration files, or secrets. Its token is generated locally and stored in the macOS Keychain. Disabling Agent Access stops the listener and revokes the token.
+
+Muse for Mac can use Psycho’s visible interface through macOS Automation permission. A structured remote Muse Connector cannot reach `localhost` directly; it requires a user-operated, authenticated HTTPS relay or tunnel whose upstream is the loopback endpoint. Psycho does not create, host, or expose that relay. See `MUSE_MCP.md` for the setup, tool contract, and threat model.
 
 ## Non-goals for this release
 
 - Website or browser-tab restrictions
 - Internet, website category, or URL-keyword filtering
-- Cloud synchronization, user accounts, AI integration, or usage analytics
+- Cloud synchronization, user accounts, usage analytics, or a hosted Psycho relay service
