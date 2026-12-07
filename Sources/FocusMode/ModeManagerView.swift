@@ -118,7 +118,7 @@ struct ModeManagerView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Allowed applications")
                         .font(.headline)
-                    Text("System apps and background processes remain available.")
+                    Text("Core macOS processes and background agents remain available.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     TextField("Search apps", text: $applicationSearchQuery)

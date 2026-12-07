@@ -47,7 +47,7 @@ final class LocalConnectorServer: ObservableObject {
                 host: .ipv4(IPv4Address("127.0.0.1")!),
                 port: NWEndpoint.Port(rawValue: Self.port)!
             )
-            let listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: Self.port)!)
+            let listener = try NWListener(using: parameters)
             listener.newConnectionHandler = { [weak self] connection in
                 connection.start(queue: .main)
                 Task { @MainActor in
@@ -118,6 +118,11 @@ final class LocalConnectorServer: ObservableObject {
     }
 
     private func handle(_ request: HTTPRequest, on connection: NWConnection) {
+        if request.method == "GET", request.path == "/" {
+            send(.json(status: 200, data: ConnectorSpecification.statusData), on: connection)
+            return
+        }
+
         if request.method == "GET", request.path == "/openapi.json" {
             send(.json(status: 200, data: ConnectorSpecification.openAPIData), on: connection)
             return
@@ -519,6 +524,17 @@ enum ConnectorRequestValidation {
 
 @MainActor
 enum ConnectorSpecification {
+    static let statusData: Data = {
+        let document: [String: String] = [
+            "service": "Psycho Local Connector",
+            "status": "ready",
+            "openapi": "/openapi.json",
+            "mcp": "/mcp",
+            "authentication": "Bearer token required for protected endpoints."
+        ]
+        return (try? JSONSerialization.data(withJSONObject: document, options: [.prettyPrinted, .sortedKeys])) ?? Data()
+    }()
+
     static let openAPIData: Data = {
         let document: [String: Any] = [
             "openapi": "3.1.0",

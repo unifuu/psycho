@@ -73,7 +73,7 @@ final class ModeStore: ObservableObject {
             for url in urls where url.pathExtension == "app" {
                 guard let bundle = Bundle(url: url),
                       let identifier = bundle.bundleIdentifier,
-                      !identifier.hasPrefix("com.apple.")
+                      ApplicationRestrictionPolicy.isEligibleForFocusMode(bundleIdentifier: identifier)
                 else { continue }
                 let name = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
                     ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)

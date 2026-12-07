@@ -18,6 +18,7 @@ This project is developed with AI assistance. Treat `SPEC.md` as the product sou
 - Preserve the fixed 420 × 500-point dashboard when idle, the 248 × 56-point title-and-minutes window during an active session, and the menu-bar countdown.
 - Preserve the automatic five-minute break resume behavior and the Emergency Stop path.
 - Keep Calendar access opt-in and read-only. Calendar event data may be displayed for the current day in memory, but must never be written to `config.json`, logs, or any network service, including the agent connector.
+- Safari, Music, Calendar, Notes, and Reminders are the only Apple apps eligible for focus-mode restrictions. Keep Finder, other core macOS processes, and background agents excluded.
 - Keep agent control disabled by default. Bind its listener to loopback only, store its token in the macOS Keychain, and never commit or log connector credentials. Agents may list modes, inspect session status, and request a bounded session start; they must not edit modes, access Calendar data or allowlists, pause restrictions, or bypass Emergency Stop.
 - Build the deliverable with `zsh Scripts/build-app.sh`.
 - After a successful build for a requested app change, install the rebuilt `Psycho.app` at `/Applications/Psycho.app` so it is ready to test.

@@ -10,9 +10,9 @@ Create a lightweight native macOS application that reduces distractions during f
 - Edit modes as a draft; save changes explicitly or discard them with Cancel or the close control.
 - Save each mode's name and allowed applications in `~/Library/Application Support/Psycho/config.json`, with a local `config.backup.json` copy beside it.
 - Set a session end time from the home dashboard, then count down from the current time to that selected end time.
-- Show a fixed 420 × 500-point dashboard when idle. During an active session, collapse it to a fixed 248 × 56-point window that shows only the mode title and rounded-up whole minutes remaining; retain the live menu-bar countdown.
+- Show a fixed 420 × 500-point dashboard when idle. During an active session, collapse it to a fixed 248 × 56-point window that shows the mode title and rounded-up whole minutes remaining, snaps to the top-right of the active screen’s visible area, and retains the live menu-bar countdown. An explicit control restores the normal dashboard without ending the session, and a dashboard control collapses it again.
 - Start with a Japanese Study mode that allows ChatGPT (`com.openai.chat`), Codex (`com.openai.codex`), Anki (`net.ankiweb.anki`), and Obsidian (`md.obsidian`).
-- Let the user search and choose installed non-system apps.
+- Let the user search and choose installed non-system apps plus Safari, Music, Calendar, Notes, and Reminders. Those selected user-facing Apple apps are restricted when absent from the active mode’s allowlist; core macOS processes and background agents remain available.
 - Launch available allowed apps at the start of a session.
 - Monitor user-facing app launches and activations.
 - Hide a disallowed app, request a normal quit, and show a Psycho alert.

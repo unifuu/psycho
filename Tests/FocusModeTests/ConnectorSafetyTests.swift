@@ -1,8 +1,51 @@
+import AppKit
 import Foundation
 import XCTest
 @testable import FocusMode
 
 final class ConnectorSafetyTests: XCTestCase {
+    func testMiniWindowPlacementUsesTheTopRightOfTheVisibleScreen() {
+        let origin = PsychoWindowPlacement.topRightOrigin(
+            windowFrameSize: NSSize(width: 248, height: 80),
+            in: NSRect(x: 0, y: 0, width: 1_440, height: 900)
+        )
+
+        XCTAssertEqual(origin.x, 1_180, accuracy: 0.001)
+        XCTAssertEqual(origin.y, 808, accuracy: 0.001)
+    }
+
+    func testRestoredDashboardOriginStaysVisibleAfterScreenChanges() {
+        let origin = PsychoWindowPlacement.visibleOrigin(
+            for: NSPoint(x: -900, y: 2_000),
+            windowFrameSize: NSSize(width: 420, height: 524),
+            in: NSRect(x: 0, y: 0, width: 1_440, height: 900)
+        )
+
+        XCTAssertEqual(origin.x, 12, accuracy: 0.001)
+        XCTAssertEqual(origin.y, 364, accuracy: 0.001)
+    }
+
+    func testDashboardFallbackOriginIsCenteredOnTheVisibleScreen() {
+        let origin = PsychoWindowPlacement.centeredOrigin(
+            windowFrameSize: NSSize(width: 420, height: 524),
+            in: NSRect(x: 0, y: 0, width: 1_440, height: 900)
+        )
+
+        XCTAssertEqual(origin.x, 510, accuracy: 0.001)
+        XCTAssertEqual(origin.y, 188, accuracy: 0.001)
+    }
+
+    func testOnlySelectedAppleAppsAreEligibleForFocusRestrictions() {
+        XCTAssertTrue(ApplicationRestrictionPolicy.isEligibleForFocusMode(bundleIdentifier: "com.apple.Safari"))
+        XCTAssertTrue(ApplicationRestrictionPolicy.isEligibleForFocusMode(bundleIdentifier: "com.apple.Music"))
+        XCTAssertTrue(ApplicationRestrictionPolicy.isEligibleForFocusMode(bundleIdentifier: "com.apple.iCal"))
+        XCTAssertTrue(ApplicationRestrictionPolicy.isEligibleForFocusMode(bundleIdentifier: "com.apple.Notes"))
+        XCTAssertTrue(ApplicationRestrictionPolicy.isEligibleForFocusMode(bundleIdentifier: "com.apple.reminders"))
+        XCTAssertFalse(ApplicationRestrictionPolicy.isEligibleForFocusMode(bundleIdentifier: "com.apple.finder"))
+        XCTAssertFalse(ApplicationRestrictionPolicy.isEligibleForFocusMode(bundleIdentifier: "com.apple.dock"))
+        XCTAssertTrue(ApplicationRestrictionPolicy.isEligibleForFocusMode(bundleIdentifier: "com.openai.codex"))
+    }
+
     func testHugeContentLengthIsRejectedWithoutOverflow() {
         let request = "POST /v1/sessions HTTP/1.1\r\nContent-Length: 9223372036854775807\r\n\r\n"
 
@@ -54,6 +97,16 @@ final class ConnectorSafetyTests: XCTestCase {
         XCTAssertNotNil(schemas["ModesResponse"])
         XCTAssertNotNil(schemas["SessionResponse"])
         XCTAssertNotNil(schemas["ErrorResponse"])
+    }
+
+    func testConnectorStatusDocumentProvidesSafeDiscoveryLinks() async throws {
+        let data = await MainActor.run { ConnectorSpecification.statusData }
+        let document = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
+
+        XCTAssertEqual(document["status"], "ready")
+        XCTAssertEqual(document["openapi"], "/openapi.json")
+        XCTAssertEqual(document["mcp"], "/mcp")
+        XCTAssertNil(document["token"])
     }
 
     func testConnectorResponsesDoNotEncodeAllowlistsOrCalendarData() throws {

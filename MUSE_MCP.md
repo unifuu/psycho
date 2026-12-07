@@ -83,6 +83,10 @@ All API endpoints except `GET /openapi.json` require:
 Authorization: Bearer YOUR_PSYCHO_CONNECTOR_TOKEN
 ```
 
+### `GET /`
+
+Returns a safe connector-status document with links to `/openapi.json` and `/mcp`. It does not return any mode, session, token, Calendar, or allowlist data.
+
 ### `GET /openapi.json`
 
 Returns the OpenAPI 3.1 description for the local API. It contains no personal configuration or credential.

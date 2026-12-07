@@ -288,7 +288,7 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
               let bundleIdentifier = app.bundleIdentifier
         else { return false }
 
-        if bundleIdentifier == "com.apple.finder" || bundleIdentifier.hasPrefix("com.apple.") {
+        guard ApplicationRestrictionPolicy.isEligibleForFocusMode(bundleIdentifier: bundleIdentifier) else {
             return false
         }
         return !(activeMode?.allowedApplications.contains(where: { $0.bundleIdentifier == bundleIdentifier }) ?? false)

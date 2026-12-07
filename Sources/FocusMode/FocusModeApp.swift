@@ -31,7 +31,6 @@ struct PsychoApp: App {
                 calendarReader: calendarReader,
                 agentAccess: agentAccess
             )
-                .background(FixedWindowConfiguration(isSessionActive: session.isActive))
         }
         .windowResizability(.contentSize)
 
@@ -57,6 +56,11 @@ struct PsychoApp: App {
     }
 }
 
+private final class WindowPresentationState: ObservableObject {
+    var dashboardFrame: NSRect?
+    var wasMiniWindow = false
+}
+
 struct ContentView: View {
     @ObservedObject var session: FocusSessionController
     @ObservedObject var modeStore: ModeStore
@@ -64,6 +68,8 @@ struct ContentView: View {
     @ObservedObject var agentAccess: AgentAccessStore
     @Environment(\.openWindow) private var openWindow
     @State private var isShowingEndTimePicker = false
+    @State private var isSessionDashboardRestored = false
+    @StateObject private var windowPresentation = WindowPresentationState()
 
     private var displayedMode: StudyMode? {
         session.activeMode ?? modeStore.selectedMode
@@ -75,13 +81,27 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if session.isActive {
+            if session.isActive && !isSessionDashboardRestored {
                 activeSessionView
             } else {
                 dashboardView
             }
         }
-        .frame(width: session.isActive ? 248 : 420, height: session.isActive ? 56 : 500)
+        .frame(
+            width: session.isActive && !isSessionDashboardRestored ? 248 : 420,
+            height: session.isActive && !isSessionDashboardRestored ? 56 : 500
+        )
+        .background(
+            FixedWindowConfiguration(
+                isMiniWindow: session.isActive && !isSessionDashboardRestored,
+                presentation: windowPresentation
+            )
+        )
+        .onChange(of: session.isActive) { _, isActive in
+            if !isActive {
+                isSessionDashboardRestored = false
+            }
+        }
     }
 
     private var dashboardView: some View {
@@ -113,9 +133,17 @@ struct ContentView: View {
     private var activeSessionView: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Text(session.activeMode?.name ?? "Focus Session")
-                    .font(.headline)
-                    .lineLimit(1)
+                Button {
+                    isSessionDashboardRestored = true
+                } label: {
+                    Text(session.activeMode?.name ?? "Focus Session")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Restore normal window")
+                .help("Restore normal window")
                 Spacer(minLength: 8)
                 Text(session.minutesRemainingText)
                     .font(.system(size: 25, weight: .bold, design: .rounded))
@@ -165,6 +193,16 @@ struct ContentView: View {
             .accessibilityLabel("Set session end time")
             .popover(isPresented: $isShowingEndTimePicker, arrowEdge: .bottom) {
                 endTimePicker
+            }
+            if session.isActive {
+                Button {
+                    isSessionDashboardRestored = false
+                } label: {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Show mini window")
+                .help("Show mini window")
             }
         }
         .padding(20)
@@ -434,8 +472,44 @@ struct MenuBarView: View {
     }
 }
 
+enum PsychoWindowPlacement {
+    static let dashboardContentSize = NSSize(width: 420, height: 500)
+    static let miniContentSize = NSSize(width: 248, height: 56)
+    static let screenInset: CGFloat = 12
+
+    static func topRightOrigin(windowFrameSize: NSSize, in visibleFrame: NSRect) -> NSPoint {
+        NSPoint(
+            x: max(visibleFrame.minX + screenInset, visibleFrame.maxX - windowFrameSize.width - screenInset),
+            y: max(visibleFrame.minY + screenInset, visibleFrame.maxY - windowFrameSize.height - screenInset)
+        )
+    }
+
+    static func visibleOrigin(for origin: NSPoint, windowFrameSize: NSSize, in visibleFrame: NSRect) -> NSPoint {
+        let minimumX = visibleFrame.minX + screenInset
+        let maximumX = max(minimumX, visibleFrame.maxX - windowFrameSize.width - screenInset)
+        let minimumY = visibleFrame.minY + screenInset
+        let maximumY = max(minimumY, visibleFrame.maxY - windowFrameSize.height - screenInset)
+        return NSPoint(
+            x: min(max(origin.x, minimumX), maximumX),
+            y: min(max(origin.y, minimumY), maximumY)
+        )
+    }
+
+    static func centeredOrigin(windowFrameSize: NSSize, in visibleFrame: NSRect) -> NSPoint {
+        visibleOrigin(
+            for: NSPoint(
+                x: visibleFrame.midX - windowFrameSize.width / 2,
+                y: visibleFrame.midY - windowFrameSize.height / 2
+            ),
+            windowFrameSize: windowFrameSize,
+            in: visibleFrame
+        )
+    }
+}
+
 private struct FixedWindowConfiguration: NSViewRepresentable {
-    let isSessionActive: Bool
+    let isMiniWindow: Bool
+    let presentation: WindowPresentationState
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
@@ -451,22 +525,65 @@ private struct FixedWindowConfiguration: NSViewRepresentable {
 
     private func configure(_ window: NSWindow?) {
         guard let window else { return }
-        let fixedSize = isSessionActive ? NSSize(width: 248, height: 56) : NSSize(width: 420, height: 500)
+        let fixedSize = isMiniWindow ? PsychoWindowPlacement.miniContentSize : PsychoWindowPlacement.dashboardContentSize
         window.title = "Psycho"
+
+        if isMiniWindow, !presentation.wasMiniWindow, presentation.dashboardFrame == nil {
+            presentation.dashboardFrame = window.frame
+        }
         window.setContentSize(fixedSize)
         window.minSize = fixedSize
         window.maxSize = fixedSize
         window.styleMask.remove(.resizable)
         window.collectionBehavior.remove(.fullScreenPrimary)
-        if isSessionActive {
+        if isMiniWindow {
             window.level = .floating
             window.collectionBehavior.insert(.canJoinAllSpaces)
             window.hidesOnDeactivate = false
+            moveMiniWindowToTopRight(window)
         } else {
             window.level = .normal
             window.collectionBehavior.remove(.canJoinAllSpaces)
             window.hidesOnDeactivate = false
+            restoreDashboardWindow(window)
         }
         window.standardWindowButton(.zoomButton)?.isHidden = true
+        presentation.wasMiniWindow = isMiniWindow
+    }
+
+    private func moveMiniWindowToTopRight(_ window: NSWindow) {
+        guard let screen = window.screen ?? NSScreen.main else { return }
+        window.setFrameOrigin(
+            PsychoWindowPlacement.topRightOrigin(
+                windowFrameSize: window.frame.size,
+                in: screen.visibleFrame
+            )
+        )
+    }
+
+    private func restoreDashboardWindow(_ window: NSWindow) {
+        guard presentation.wasMiniWindow else {
+            presentation.dashboardFrame = window.frame
+            return
+        }
+
+        if let previousFrame = presentation.dashboardFrame,
+           let screen = NSScreen.screens.first(where: { $0.frame.intersects(previousFrame) }) ?? window.screen ?? NSScreen.main {
+            window.setFrameOrigin(
+                PsychoWindowPlacement.visibleOrigin(
+                    for: previousFrame.origin,
+                    windowFrameSize: window.frame.size,
+                    in: screen.visibleFrame
+                )
+            )
+        } else if let screen = window.screen ?? NSScreen.main {
+            window.setFrameOrigin(
+                PsychoWindowPlacement.centeredOrigin(
+                    windowFrameSize: window.frame.size,
+                    in: screen.visibleFrame
+                )
+            )
+        }
+        presentation.dashboardFrame = window.frame
     }
 }

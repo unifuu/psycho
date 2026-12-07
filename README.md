@@ -6,6 +6,10 @@ Manage Modes lets you create, edit, delete, and reorder the modes shown on the d
 
 Mode settings are stored locally in `~/Library/Application Support/Psycho/config.json`, with a backup beside it. Psycho does not save configuration files to Documents.
 
+Safari, Music, Calendar, Notes, and Reminders are available in Manage Modes. Like third-party apps, each is hidden and asked to quit during a session unless it is included in the active mode’s allowed-app list. Core macOS processes and background agents remain available.
+
+When a session starts, Psycho’s compact 248 × 56-point window stays above other windows at the top-right of the active screen. Click its mode title to restore the normal 420 × 500-point dashboard; the dashboard’s collapse button returns to the compact window without ending the session.
+
 ## Control Psycho from Meta Muse or MCP clients
 
 Psycho includes an opt-in, local agent-control connector. It is disabled by default. When enabled from **Agent Access**, it exposes an authenticated HTTP API and MCP endpoint on `127.0.0.1:45187` only. It can:
