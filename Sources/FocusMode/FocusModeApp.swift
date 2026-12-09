@@ -5,17 +5,26 @@ import SwiftUI
 struct PsychoApp: App {
     @StateObject private var modeStore: ModeStore
     @StateObject private var session: FocusSessionController
+    @StateObject private var timeTracking: TimeTrackingStore
+    @StateObject private var scheduleStore: FocusScheduleStore
+    @StateObject private var scheduleController: FocusScheduleController
     @StateObject private var calendarReader: CalendarReader
     @StateObject private var agentAccess: AgentAccessStore
     @StateObject private var localConnector: LocalConnectorServer
 
     init() {
         let modeStore = ModeStore()
-        let session = FocusSessionController()
+        let timeTracking = TimeTrackingStore()
+        let session = FocusSessionController(timeTracking: timeTracking)
+        let scheduleStore = FocusScheduleStore()
+        let scheduleController = FocusScheduleController(scheduleStore: scheduleStore)
         let agentAccess = AgentAccessStore()
         let agentControl = AgentControlService(modeStore: modeStore, session: session, accessStore: agentAccess)
         _modeStore = StateObject(wrappedValue: modeStore)
         _session = StateObject(wrappedValue: session)
+        _timeTracking = StateObject(wrappedValue: timeTracking)
+        _scheduleStore = StateObject(wrappedValue: scheduleStore)
+        _scheduleController = StateObject(wrappedValue: scheduleController)
         _calendarReader = StateObject(wrappedValue: CalendarReader())
         _agentAccess = StateObject(wrappedValue: agentAccess)
         _localConnector = StateObject(wrappedValue: LocalConnectorServer(accessStore: agentAccess, controlService: agentControl))
@@ -28,6 +37,8 @@ struct PsychoApp: App {
             ContentView(
                 session: session,
                 modeStore: modeStore,
+                timeTracking: timeTracking,
+                scheduleController: scheduleController,
                 calendarReader: calendarReader,
                 agentAccess: agentAccess
             )
@@ -46,6 +57,28 @@ struct PsychoApp: App {
         .defaultSize(width: 540, height: 620)
         .windowResizability(.contentSize)
 
+        Window("Block Distractions", id: "distraction-blocker") {
+            DistractionBlockerView(modeStore: modeStore)
+        }
+        .defaultSize(width: 620, height: 520)
+        .windowResizability(.contentSize)
+
+        Window("Time Tracking", id: "time-tracking") {
+            TimeTrackingView(tracking: timeTracking)
+        }
+        .defaultSize(width: 620, height: 570)
+        .windowResizability(.contentSize)
+
+        Window("Focus Schedule", id: "focus-schedule") {
+            FocusScheduleView(
+                modeStore: modeStore,
+                scheduleStore: scheduleStore,
+                scheduleController: scheduleController
+            )
+        }
+        .defaultSize(width: 760, height: 590)
+        .windowResizability(.contentSize)
+
         MenuBarExtra {
             MenuBarView(session: session, modeStore: modeStore)
         }
@@ -58,17 +91,22 @@ struct PsychoApp: App {
 
 private final class WindowPresentationState: ObservableObject {
     var dashboardFrame: NSRect?
+    var dashboardStyleMask: NSWindow.StyleMask?
     var wasMiniWindow = false
 }
 
 struct ContentView: View {
     @ObservedObject var session: FocusSessionController
     @ObservedObject var modeStore: ModeStore
+    @ObservedObject var timeTracking: TimeTrackingStore
+    @ObservedObject var scheduleController: FocusScheduleController
     @ObservedObject var calendarReader: CalendarReader
     @ObservedObject var agentAccess: AgentAccessStore
     @Environment(\.openWindow) private var openWindow
     @State private var isShowingEndTimePicker = false
     @State private var isSessionDashboardRestored = false
+    @State private var pendingScheduledPrompt: ScheduledFocusOccurrence?
+    @State private var queuedScheduledPrompts: [ScheduledFocusOccurrence] = []
     @StateObject private var windowPresentation = WindowPresentationState()
 
     private var displayedMode: StudyMode? {
@@ -100,6 +138,37 @@ struct ContentView: View {
         .onChange(of: session.isActive) { _, isActive in
             if !isActive {
                 isSessionDashboardRestored = false
+            } else {
+                pendingScheduledPrompt = nil
+                queuedScheduledPrompts = []
+            }
+        }
+        .onAppear {
+            // Start after SwiftUI has attached the schedule subscribers below so
+            // a due prompt during app launch is not lost.
+            DispatchQueue.main.async {
+                scheduleController.startMonitoring()
+            }
+        }
+        .onReceive(scheduleController.promptOccurrences) { occurrence in
+            enqueueScheduledPrompt(occurrence)
+        }
+        .onReceive(scheduleController.automaticOccurrences) { occurrence in
+            startScheduledOccurrence(occurrence)
+        }
+        .alert("Start scheduled focus session?", isPresented: scheduledPromptPresentation) {
+            Button("Start") {
+                if let occurrence = pendingScheduledPrompt {
+                    startScheduledOccurrence(occurrence)
+                }
+                dismissScheduledPrompt()
+            }
+            Button("Not Now", role: .cancel) {
+                dismissScheduledPrompt()
+            }
+        } message: {
+            if let occurrence = pendingScheduledPrompt {
+                Text("\(scheduleModeName(for: occurrence)) is scheduled for \(occurrence.durationMinutes) minutes.")
             }
         }
     }
@@ -131,42 +200,73 @@ struct ContentView: View {
     }
 
     private var activeSessionView: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Button {
-                    isSessionDashboardRestored = true
-                } label: {
-                    Text(session.activeMode?.name ?? "Focus Session")
-                        .font(.headline)
-                        .lineLimit(1)
-                        .contentShape(Rectangle())
+        ZStack {
+            RoundedRectangle(cornerRadius: 17, style: .continuous)
+                .fill(.regularMaterial)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 17, style: .continuous)
+                        .stroke(activityColor.opacity(0.28), lineWidth: 1)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Restore normal window")
-                .help("Restore normal window")
-                Spacer(minLength: 8)
-                Text(session.minutesRemainingText)
-                    .font(.system(size: 25, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-            }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity)
-            .frame(height: 46)
 
-            GeometryReader { geometry in
-                Capsule()
-                    .fill(.quaternary)
-                    .overlay(alignment: .leading) {
-                        Capsule()
-                            .fill(.tint)
-                            .frame(width: geometry.size.width * session.remainingProgress)
+            VStack(spacing: 5) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(activityColor)
+                        .frame(width: 7, height: 7)
+                        .accessibilityHidden(true)
+
+                    Button {
+                        isSessionDashboardRestored = true
+                    } label: {
+                        Text(session.activeMode?.name ?? "Focus Session")
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Restore normal window")
+                    .help("Restore normal window")
+
+                    Spacer(minLength: 6)
+
+                    Text(session.minutesRemainingText)
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        // The accent-colored timer was too low-contrast against
+                        // its translucent capsule, especially for the green tint.
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(activityColor.opacity(0.14), in: Capsule())
+                }
+
+                GeometryReader { geometry in
+                    Capsule()
+                        .fill(.primary.opacity(0.10))
+                        .overlay(alignment: .leading) {
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [activityColor, activityColor.opacity(0.65)],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                                .frame(width: geometry.size.width * session.remainingProgress)
+                                .animation(.easeOut(duration: 0.25), value: session.remainingProgress)
+                        }
+                }
+                .frame(height: 4)
             }
-            .frame(height: 6)
             .padding(.horizontal, 12)
-            .padding(.bottom, 4)
+            .padding(.vertical, 9)
         }
+        .padding(4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var activityColor: Color {
+        session.remainingSeconds <= 5 * 60 ? .orange : .accentColor
     }
 
     private var header: some View {
@@ -231,6 +331,27 @@ struct ContentView: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Open Agent Access")
                     .help(agentAccess.isEnabled ? "Agent Access is enabled" : "Open Agent Access")
+                    Menu {
+                        Button {
+                            openWindow(id: "distraction-blocker")
+                        } label: {
+                            Label("Block Distractions", systemImage: "hand.raised")
+                        }
+                        Button {
+                            openWindow(id: "focus-schedule")
+                        } label: {
+                            Label("Focus Schedule", systemImage: "calendar.badge.clock")
+                        }
+                        Button {
+                            openWindow(id: "time-tracking")
+                        } label: {
+                            Label("Time Tracking", systemImage: "chart.bar.xaxis")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .accessibilityLabel("More focus features")
                 }
 
                 Menu {
@@ -373,6 +494,59 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(20)
+    }
+
+    private var scheduledPromptPresentation: Binding<Bool> {
+        Binding(
+            get: { pendingScheduledPrompt != nil },
+            set: { isPresented in
+                if !isPresented {
+                    dismissScheduledPrompt()
+                }
+            }
+        )
+    }
+
+    private func enqueueScheduledPrompt(_ occurrence: ScheduledFocusOccurrence) {
+        guard !session.isActive,
+              modeStore.modes.contains(where: { $0.id == occurrence.modeID })
+        else { return }
+        if pendingScheduledPrompt == nil {
+            pendingScheduledPrompt = occurrence
+        } else if !queuedScheduledPrompts.contains(where: { $0.id == occurrence.id }) {
+            queuedScheduledPrompts.append(occurrence)
+        }
+    }
+
+    private func dismissScheduledPrompt() {
+        guard pendingScheduledPrompt != nil else { return }
+        pendingScheduledPrompt = nil
+        // SwiftUI writes `false` to the alert binding while it is dismissing.
+        // Advancing on the next turn prevents a second binding write from
+        // accidentally skipping another due schedule.
+        DispatchQueue.main.async {
+            guard self.pendingScheduledPrompt == nil else { return }
+            guard !self.session.isActive else {
+                self.queuedScheduledPrompts = []
+                return
+            }
+            self.pendingScheduledPrompt = self.queuedScheduledPrompts.first
+            if !self.queuedScheduledPrompts.isEmpty {
+                self.queuedScheduledPrompts.removeFirst()
+            }
+        }
+    }
+
+    private func startScheduledOccurrence(_ occurrence: ScheduledFocusOccurrence) {
+        guard !session.isActive,
+              let mode = modeStore.modes.first(where: { $0.id == occurrence.modeID })
+        else { return }
+        let endDate = Date().addingTimeInterval(TimeInterval(occurrence.durationMinutes * 60))
+        _ = session.start(mode: mode, endingAt: endDate)
+    }
+
+    private func scheduleModeName(for occurrence: ScheduledFocusOccurrence) -> String {
+        modeStore.modes.first(where: { $0.id == occurrence.modeID })?.name ?? "This focus mode"
     }
 
     private var calendarSection: some View {
@@ -528,8 +702,14 @@ private struct FixedWindowConfiguration: NSViewRepresentable {
         let fixedSize = isMiniWindow ? PsychoWindowPlacement.miniContentSize : PsychoWindowPlacement.dashboardContentSize
         window.title = "Psycho"
 
-        if isMiniWindow, !presentation.wasMiniWindow, presentation.dashboardFrame == nil {
-            presentation.dashboardFrame = window.frame
+        if isMiniWindow, !presentation.wasMiniWindow {
+            if presentation.dashboardFrame == nil {
+                presentation.dashboardFrame = window.frame
+            }
+            presentation.dashboardStyleMask = window.styleMask
+            configureMiniWindowAppearance(window)
+        } else if !isMiniWindow {
+            configureDashboardWindowAppearance(window)
         }
         window.setContentSize(fixedSize)
         window.minSize = fixedSize
@@ -549,6 +729,24 @@ private struct FixedWindowConfiguration: NSViewRepresentable {
         }
         window.standardWindowButton(.zoomButton)?.isHidden = true
         presentation.wasMiniWindow = isMiniWindow
+    }
+
+    private func configureMiniWindowAppearance(_ window: NSWindow) {
+        window.styleMask = [.borderless]
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
+        window.isMovableByWindowBackground = true
+    }
+
+    private func configureDashboardWindowAppearance(_ window: NSWindow) {
+        if let dashboardStyleMask = presentation.dashboardStyleMask {
+            window.styleMask = dashboardStyleMask
+        }
+        window.isOpaque = true
+        window.backgroundColor = .windowBackgroundColor
+        window.hasShadow = true
+        window.isMovableByWindowBackground = false
     }
 
     private func moveMiniWindowToTopRight(_ window: NSWindow) {

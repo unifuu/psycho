@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Psycho Focus Blocker</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main>
+    <h1>Psycho Focus Blocker</h1>
+    <p class="lede">Import one local Psycho mode export to update this browser's declarative block rules.</p>
+
+    <section aria-labelledby="privacy-title">
+      <h2 id="privacy-title">Private by design</h2>
+      <p>This extension does not read tabs, history, or page content. It sends no telemetry and makes no network requests. Imported domains and the optional mode name stay in this browser's local extension storage.</p>
+    </section>
+
+    <section aria-labelledby="import-title">
+      <h2 id="import-title">Import a Psycho mode</h2>
+      <p>Select the JSON export from Psycho, or paste its contents below. The expected shape is version 1 with a modeName and a list of bare domains.</p>
+      <label for="rule-file">Psycho export file</label>
+      <input id="rule-file" type="file" accept="application/json,.json">
+
+      <label for="rule-source">Psycho export JSON</label>
+      <textarea id="rule-source" rows="12" spellcheck="false" placeholder='{"version":1,"modeName":"Study","domains":["example.com"]}'></textarea>
+
+      <div class="actions">
+        <button id="import-rules" type="button">Import and block</button>
+        <button id="clear-rules" type="button" class="secondary">Clear imported rules</button>
+      </div>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section aria-labelledby="scope-title">
+      <h2 id="scope-title">What this blocks</h2>
+      <p>Each domain rule blocks top-level pages and frames on that domain and its subdomains. It does not block unsupported browsers, separate profiles where this extension is not installed, or private windows unless you explicitly enable the extension there.</p>
+    </section>
+  </main>
+  <script src="options.js"></script>
+</body>
+</html>

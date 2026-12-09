@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Psycho Focus Blocker",
+  "version": "0.1.0",
+  "description": "An opt-in, declarative blocker for Psycho focus-domain rules.",
+  "permissions": [
+    "declarativeNetRequest",
+    "storage"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "psycho_focus_rules",
+        "enabled": true,
+        "path": "rules/psycho-focus-rules.json"
+      }
+    ]
+  },
+  "action": {
+    "default_title": "Psycho Focus Blocker"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "psycho-focus-blocker@example.invalid",
+      "strict_min_version": "113.0"
+    }
+  }
+}

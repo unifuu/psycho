@@ -13,6 +13,37 @@ struct StudyMode: Codable, Hashable, Identifiable {
     var id: UUID
     var name: String
     var allowedApplications: [FocusApplication]
+    /// Domains exported to the opt-in browser companion for this mode. These
+    /// values are intentionally limited to domain names; Psycho never records
+    /// visited URLs or browsing history.
+    var blockedDomains: [String]
+
+    init(
+        id: UUID,
+        name: String,
+        allowedApplications: [FocusApplication],
+        blockedDomains: [String] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.allowedApplications = allowedApplications
+        self.blockedDomains = blockedDomains
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case allowedApplications
+        case blockedDomains
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        allowedApplications = try container.decode([FocusApplication].self, forKey: .allowedApplications)
+        blockedDomains = try container.decodeIfPresent([String].self, forKey: .blockedDomains) ?? []
+    }
 }
 
 struct PsychoConfiguration: Codable {
@@ -52,12 +83,7 @@ final class ModeStore: ObservableObject {
 
     func replace(modes: [StudyMode], selectedModeID: UUID) {
         guard !modes.isEmpty, modes.contains(where: { $0.id == selectedModeID }) else { return }
-        configuration.modes = modes.map { mode in
-            var mode = mode
-            let name = mode.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            mode.name = name.isEmpty ? "Untitled Mode" : name
-            return mode
-        }
+        configuration.modes = modes.map(Self.normalizedMode)
         self.selectedModeID = selectedModeID
     }
 
@@ -126,13 +152,22 @@ final class ModeStore: ObservableObject {
 
     private static func normalized(_ loadedConfiguration: PsychoConfiguration) -> PsychoConfiguration {
         var configuration = loadedConfiguration
-        configuration.version = 3
+        configuration.version = 4
+        configuration.modes = configuration.modes.map(normalizedMode)
         guard !configuration.modes.isEmpty else { return defaultConfiguration() }
         guard configuration.modes.contains(where: { $0.id == configuration.selectedModeID }) else {
             configuration.selectedModeID = configuration.modes[0].id
             return configuration
         }
         return configuration
+    }
+
+    private static func normalizedMode(_ source: StudyMode) -> StudyMode {
+        var mode = source
+        let name = mode.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        mode.name = name.isEmpty ? "Untitled Mode" : name
+        mode.blockedDomains = WebsiteRule.normalizedDomains(mode.blockedDomains)
+        return mode
     }
 
     private static let defaultApplications = [
@@ -148,7 +183,7 @@ final class ModeStore: ObservableObject {
             name: "Japanese Study",
             allowedApplications: defaultApplications
         )
-        return PsychoConfiguration(version: 3, selectedModeID: mode.id, modes: [mode])
+        return PsychoConfiguration(version: 4, selectedModeID: mode.id, modes: [mode])
     }
 }
 

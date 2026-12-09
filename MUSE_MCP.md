@@ -18,9 +18,9 @@ The connector exposes only the following actions:
 | Get session status | Read | Returns active mode, time remaining, and break state. |
 | Start session | Sensitive write | Starts a configured mode for 5–720 minutes. |
 
-Psycho remains the source of truth for all session behavior. A start request uses the same session controller as the dashboard: it launches available allowed apps, monitors post-launch app activity, preserves the five-minute break behavior, ends automatically, and keeps Emergency Stop available.
+Psycho remains the source of truth for all session behavior. A start request uses the same session controller as the dashboard: it preserves allowed apps in their current state, monitors post-launch app activity, preserves the five-minute break behavior, ends automatically, records private local focused time, and keeps Emergency Stop available.
 
-The connector cannot edit mode configuration, reveal application allowlists, return Calendar events, pause restrictions, stop a session, or disable Emergency Stop.
+The connector cannot edit mode configuration, browser distraction rules, or schedules; reveal application allowlists or Calendar events; return focus history; pause restrictions; stop a session; or disable Emergency Stop.
 
 ## Choose the right Muse path
 
@@ -161,12 +161,15 @@ The server returns `structuredContent` for tool results. It does not provide an 
 | Mode IDs and names | `config.json` or backup contents |
 | Whether a session is active | Allowed application lists or installed applications |
 | Active mode name, time remaining, break state | Calendar event details |
-| Requested duration and start result | Connector token or Keychain data |
+| Requested duration and start result | Browser distraction rules or browser activity |
+| — | Schedules or focus-time history |
+|  | Connector token or Keychain data |
 
 - Agent Access is off by default.
 - The listener is bound to loopback (`127.0.0.1`) only. Never forward it directly without authentication and TLS.
 - The local token is revocable, but it is not a substitute for securing a public relay.
-- Treat starting a session as consequential: it launches allowed apps and can hide/request normal termination of disallowed user apps.
+- Treat starting a session as consequential: it preserves allowed apps in their current state and can hide/request normal termination of disallowed user apps.
+- MCP has no tool for browser rules, browser blocking, schedules, or time tracking. Those features stay private to the local Psycho app.
 - Psycho does not use `forceTerminate()` and does not restrict system processes or background agents.
 - This remains post-launch monitoring, not operating-system-level app blocking.
 

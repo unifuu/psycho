@@ -4,7 +4,8 @@ import Foundation
 
 // All mutations occur through the main run loop: SwiftUI actions, a scheduled
 // main-run-loop timer, and NSWorkspace observers registered with `.main`.
-final class FocusSessionController: ObservableObject, @unchecked Sendable {
+@MainActor
+final class FocusSessionController: ObservableObject {
     struct AllowedApplication: Identifiable {
         let name: String
         let bundleIdentifier: String
@@ -30,6 +31,8 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
     private var suggestedEndTimeTicker: Timer?
     private var observers: [NSObjectProtocol] = []
     private var isPresentingRestrictionAlert = false
+    private weak var timeTracking: TimeTrackingStore?
+    private var lastTrackingCheckpoint: Date?
     private let workspace = NSWorkspace.shared
     private let defaults = UserDefaults.standard
 
@@ -62,15 +65,12 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
         endDateForSession > Date()
     }
 
-    init() {
+    init(timeTracking: TimeTrackingStore? = nil) {
+        self.timeTracking = timeTracking
         suggestedEndDate = Self.nextWholeHour(after: Date())
         // A crash or quit must never leave the interface claiming restrictions are active.
         defaults.set(false, forKey: "focusModeSessionActive")
         startSuggestedEndTimeTicker()
-    }
-
-    deinit {
-        suggestedEndTimeTicker?.invalidate()
     }
 
     func start(mode: StudyMode) {
@@ -88,16 +88,19 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
         remainingSeconds = sessionLength
         lastRestrictedApplication = nil
         isActive = true
+        timeTracking?.start(mode: mode, at: now)
+        lastTrackingCheckpoint = now
         defaults.set(true, forKey: "focusModeSessionActive")
         installWorkspaceObservers()
         restrictCurrentlyRunningApplications()
-        launchAvailableStudyApps(for: mode)
         startTicker()
         return true
     }
 
     func stop(reason: StopReason = .user) {
         guard isActive else { return }
+        timeTracking?.finish(reason: trackingEndReason(for: reason), at: Date())
+        lastTrackingCheckpoint = nil
         ticker?.invalidate()
         ticker = nil
         removeWorkspaceObservers()
@@ -115,16 +118,21 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
     private func startTicker() {
         ticker?.invalidate()
         ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            if self.isPaused {
-                if self.breakRemainingSeconds <= 1 {
-                    self.resumeRestrictions()
-                } else {
-                    self.breakRemainingSeconds -= 1
-                }
+            Task { @MainActor [weak self] in
+                self?.handleTicker()
             }
-            self.updateCountdown()
         }
+    }
+
+    private func handleTicker() {
+        if isPaused {
+            if breakRemainingSeconds <= 1 {
+                resumeRestrictions()
+            } else {
+                breakRemainingSeconds -= 1
+            }
+        }
+        updateCountdown()
     }
 
     func prepareEndTime(now: Date = Date()) {
@@ -142,7 +150,14 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
 
     private func updateCountdown() {
         guard let sessionEndDate else { return }
-        let seconds = secondsRemaining(until: sessionEndDate, from: Date())
+        let now = Date()
+        if !isPaused,
+           let lastTrackingCheckpoint,
+           now.timeIntervalSince(lastTrackingCheckpoint) >= 60 {
+            timeTracking?.checkpoint(at: now)
+            self.lastTrackingCheckpoint = now
+        }
+        let seconds = secondsRemaining(until: sessionEndDate, from: now)
         remainingSeconds = seconds
         if seconds == 0 {
             stop(reason: .completed)
@@ -160,7 +175,9 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
     private func startSuggestedEndTimeTicker() {
         suggestedEndTimeTicker?.invalidate()
         suggestedEndTimeTicker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            self?.refreshSuggestedEndTime()
+            Task { @MainActor [weak self] in
+                self?.refreshSuggestedEndTime()
+            }
         }
     }
 
@@ -189,6 +206,9 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
 
     func pauseRestrictions(for seconds: Int = 5 * 60) {
         guard isActive, !isPaused else { return }
+        let now = Date()
+        timeTracking?.pause(at: now)
+        lastTrackingCheckpoint = now
         removeWorkspaceObservers()
         isPaused = true
         breakRemainingSeconds = seconds
@@ -196,6 +216,9 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
 
     func resumeRestrictions() {
         guard isActive, isPaused else { return }
+        let now = Date()
+        timeTracking?.resume(at: now)
+        lastTrackingCheckpoint = now
         isPaused = false
         breakRemainingSeconds = 0
         installWorkspaceObservers()
@@ -206,10 +229,18 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
         let center = workspace.notificationCenter
         observers = [
             center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] notification in
-                self?.evaluate(notification)
+                guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+                let processIdentifier = application.processIdentifier
+                Task { @MainActor [weak self, processIdentifier] in
+                    self?.evaluate(processIdentifier: processIdentifier)
+                }
             },
             center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] notification in
-                self?.evaluate(notification)
+                guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+                let processIdentifier = application.processIdentifier
+                Task { @MainActor [weak self, processIdentifier] in
+                    self?.evaluate(processIdentifier: processIdentifier)
+                }
             }
         ]
     }
@@ -220,9 +251,9 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
         observers.removeAll()
     }
 
-    private func evaluate(_ notification: Notification) {
+    private func evaluate(processIdentifier: pid_t) {
         guard isActive,
-              let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+              let app = workspace.runningApplications.first(where: { $0.processIdentifier == processIdentifier })
         else { return }
         restrictIfNeeded(app)
     }
@@ -282,6 +313,17 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
         ].randomElement()!
     }
 
+    private func trackingEndReason(for reason: StopReason) -> FocusSessionEndReason {
+        switch reason {
+        case .completed:
+            .completed
+        case .emergency:
+            .emergency
+        case .user:
+            .user
+        }
+    }
+
     private func shouldRestrict(_ app: NSRunningApplication) -> Bool {
         guard app != NSRunningApplication.current,
               app.activationPolicy == .regular,
@@ -292,14 +334,6 @@ final class FocusSessionController: ObservableObject, @unchecked Sendable {
             return false
         }
         return !(activeMode?.allowedApplications.contains(where: { $0.bundleIdentifier == bundleIdentifier }) ?? false)
-    }
-
-    private func launchAvailableStudyApps(for mode: StudyMode) {
-        for app in mode.allowedApplications {
-            guard let url = workspace.urlForApplication(withBundleIdentifier: app.bundleIdentifier) else { continue }
-            let configuration = NSWorkspace.OpenConfiguration()
-            workspace.openApplication(at: url, configuration: configuration) { _, _ in }
-        }
     }
 
 }
