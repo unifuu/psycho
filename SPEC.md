@@ -9,8 +9,11 @@ Create a lightweight native macOS application that reduces distractions during f
 - Create, select, rename, delete, and reorder focus modes through a sidebar-and-editor management window.
 - Edit modes as a draft; save changes explicitly or discard them with Cancel or the close control.
 - Save each mode's name, allowed applications, and domain-only distraction list in `~/Library/Application Support/Psycho/config.json`, with a local `config.backup.json` copy beside it.
-- Set a session end time from the home dashboard, then count down from the current time to that selected end time.
-- Show a fixed 420 × 500-point dashboard when idle. During an active session, collapse it to a fixed 248 × 56-point, borderless Live Activity-style activity pill that prioritizes the mode title and rounded-up whole minutes remaining, includes an active indicator and progress track, snaps to the top-right of the active screen’s visible area, and retains the live menu-bar countdown. The activity pill becomes orange in the final five minutes. An explicit control restores the normal dashboard without ending the session, and a dashboard control collapses it again.
+- Set a session end time directly from the home dashboard or adjust it in 15-minute steps, then count down from the current time to that selected end time.
+- Offer an opt-in Pomodoro mode with a tomato indicator. It runs repeated 25-minute focus intervals, notifies the user when each interval ends, pauses restrictions for a five-minute break, then automatically resumes the same mode for another 25-minute interval. Emergency Stop remains available throughout.
+- Show a fixed 420 × 500-point dashboard when idle. During an active session, collapse it to a fixed 248 × 56-point, borderless Live Activity-style activity pill that prioritizes the mode title and rounded-up whole minutes remaining, includes an active indicator and progress track, snaps to the top-right of the active screen’s visible area, and retains the live menu-bar countdown. The activity pill becomes orange in the final five minutes. An explicit control restores the normal dashboard without ending the session, and a dashboard control collapses it again. When a timer completes normally, return to the dashboard and show an in-app encouragement message.
+- Keep the main window recoverable while Psycho remains running: closing it hides it instead of ending the app, and a Dock reopen brings the dashboard or activity pill back to a visible screen location.
+- Consolidate the Current Mode actions behind a single settings icon that opens Manage Modes, Agent Access, Block Distractions, Psycho Schedule, and Time Tracking, plus the opt-in Apple Calendar connection when access has not yet been granted.
 - Start with a Japanese Study mode that allows ChatGPT (`com.openai.chat`), Codex (`com.openai.codex`), Anki (`net.ankiweb.anki`), and Obsidian (`md.obsidian`).
 - Let the user search and choose installed non-system apps plus Safari, Music, Calendar, Notes, and Reminders. Those selected user-facing Apple apps are restricted when absent from the active mode’s allowlist; core macOS processes and background agents remain available.
 - Preserve allowed apps exactly as they are when a session starts: do not launch, reopen, hide, or activate them.
@@ -18,6 +21,7 @@ Create a lightweight native macOS application that reduces distractions during f
 - Hide a disallowed app, request a normal quit, and show a Psycho alert.
 - Show an original focus reminder in the alert for a disallowed app.
 - Allow a five-minute temporary break that automatically restores monitoring and restrictions.
+- Exclude Pomodoro breaks from tracked focused time while keeping all focus intervals in the same session record.
 - Stop monitoring automatically when the timer ends or when Emergency Stop is used.
 - Package a transparent, filled purple heart app icon in the macOS application bundle.
 - Present every allowed application on the fixed home window in a card-based layout shared with Manage Modes; do not collapse extra apps into a count.
@@ -65,7 +69,7 @@ Website blocking is available only through an optional browser-specific companio
 
 ## Configuration storage
 
-Psycho stores its working mode configuration at `~/Library/Application Support/Psycho/config.json` and writes `~/Library/Application Support/Psycho/config.backup.json` on every explicit mode save. The file includes mode names, app allowlists, and domain-only distraction rules. The root `config.json` is a public-safe template used only to seed a first run; personal settings are never mirrored into the repository. On first launch after this change, Psycho imports any prior Documents configuration into Application Support.
+Psycho stores its working mode configuration at `~/Library/Application Support/Psycho/config.json` and writes `~/Library/Application Support/Psycho/config.backup.json` on every explicit mode save. The file includes mode names, app allowlists, and domain-only distraction rules. The root `config.json` is a public-safe template used only to seed a first run; personal settings are never mirrored into the repository. If the Application Support configuration is missing, Psycho can import a prior Documents configuration. The existing Application Support directory is shared across the app rename so saved data remains available.
 
 Schedules and focus history use their own local Application Support files and backups so they do not broaden the mode configuration or the connector's data surface. None of these files is stored in Documents, uploaded, or exposed through MCP.
 

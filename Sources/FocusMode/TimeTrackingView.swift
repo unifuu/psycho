@@ -41,7 +41,7 @@ struct TimeTrackingView: View {
                 tracking.clearHistory()
             }
         } message: {
-            Text("This removes the local focus history and its backup from Psycho. It cannot be undone.")
+            Text("This removes the local focus history and its backup from Focus. It cannot be undone.")
         }
     }
 

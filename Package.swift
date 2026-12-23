@@ -5,11 +5,11 @@ let package = Package(
     name: "Psycho",
     platforms: [.macOS(.v14)],
     products: [
-        .executable(name: "Psycho", targets: ["FocusMode"])
+        .executable(name: "Psycho", targets: ["PsychoMode"])
     ],
     targets: [
         .executableTarget(
-            name: "FocusMode",
+            name: "PsychoMode",
             linkerSettings: [
                 .linkedFramework("EventKit"),
                 .linkedFramework("Network"),
@@ -17,8 +17,8 @@ let package = Package(
             ]
         ),
         .testTarget(
-            name: "FocusModeTests",
-            dependencies: ["FocusMode"]
+            name: "PsychoModeTests",
+            dependencies: ["PsychoMode"]
         )
     ]
 )

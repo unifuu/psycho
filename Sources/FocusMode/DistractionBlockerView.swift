@@ -70,7 +70,7 @@ struct DistractionBlockerView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     Text("Blocked websites")
                         .font(.headline)
-                    Text("Add a domain such as youtube.com. Its subdomains are included. Psycho stores only domain rules, never browser history or full URLs.")
+                    Text("Add a domain such as youtube.com. Its subdomains are included. Focus stores only domain rules, never browser history or full URLs.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -188,7 +188,7 @@ struct DistractionBlockerView: View {
         guard let selectedMode else { return }
 
         let panel = NSSavePanel()
-        panel.title = "Export Psycho Browser Rules"
+        panel.title = "Export Focus Browser Rules"
         panel.nameFieldStringValue = BrowserRuleExport.suggestedFilename(for: selectedMode)
         panel.canCreateDirectories = true
 
@@ -216,7 +216,7 @@ enum BrowserRuleExport {
             .lowercased()
             .replacingOccurrences(of: " ", with: "-")
             .filter { $0.isLetter || $0.isNumber || $0 == "-" }
-        return "\(stem.isEmpty ? "psycho" : stem)-psycho-rules.json"
+        return "\(stem.isEmpty ? "focus" : stem)-focus-rules.json"
     }
 
     static func data(for mode: StudyMode) throws -> Data {

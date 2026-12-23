@@ -88,7 +88,7 @@ final class AgentControlService {
             return .failure("mode_not_found", "The requested focus mode does not exist.")
         }
         guard !session.isActive else {
-            return .failure("session_active", "Psycho already has an active focus session.")
+            return .failure("session_active", "Focus already has an active session.")
         }
 
         let endDate = Date().addingTimeInterval(TimeInterval(durationMinutes * 60))

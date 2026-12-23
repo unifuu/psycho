@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import FocusMode
+@testable import PsychoMode
 
 @MainActor
 final class FocusScheduleTests: XCTestCase {
@@ -225,7 +225,7 @@ final class FocusScheduleTests: XCTestCase {
 
     func testStoreRestoresTheBackupWhenItsPrimaryFileCannotBeDecoded() throws {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("PsychoScheduleTests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("FocusScheduleTests-\(UUID().uuidString)", isDirectory: true)
         let primaryURL = directory.appendingPathComponent("focus-schedules.json")
         let backupURL = directory.appendingPathComponent("focus-schedules.backup.json")
         defer { try? FileManager.default.removeItem(at: directory) }

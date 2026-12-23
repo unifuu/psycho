@@ -1,8 +1,10 @@
 import AppKit
 import SwiftUI
+import UserNotifications
 
 @main
 struct PsychoApp: App {
+    @NSApplicationDelegateAdaptor(PsychoApplicationDelegate.self) private var applicationDelegate
     @StateObject private var modeStore: ModeStore
     @StateObject private var session: FocusSessionController
     @StateObject private var timeTracking: TimeTrackingStore
@@ -83,9 +85,74 @@ struct PsychoApp: App {
             MenuBarView(session: session, modeStore: modeStore)
         }
         label: {
-            Label(session.isActive ? session.timeRemainingText : "Psycho", systemImage: session.isActive ? "heart.fill" : "heart")
+            Label(
+                session.isActive
+                    ? session.isPomodoro && session.isPaused
+                        ? session.breakRemainingText
+                        : session.timeRemainingText
+                    : "Psycho",
+                systemImage: session.isActive ? "heart.fill" : "heart"
+            )
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+private final class PsychoApplicationDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        UNUserNotificationCenter.current().delegate = self
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard let window = sender.windows.first(where: { $0.identifier == PsychoWindowIdentifier.main }) else {
+            return true
+        }
+
+        window.deminiaturize(nil)
+        if let screen = NSScreen.main ?? window.screen {
+            if window.styleMask.contains(.borderless) {
+                window.setFrameOrigin(
+                    FocusWindowPlacement.topRightOrigin(
+                        windowFrameSize: window.frame.size,
+                        in: screen.visibleFrame
+                    )
+                )
+            } else {
+                window.setFrameOrigin(
+                    FocusWindowPlacement.visibleOrigin(
+                        for: window.frame.origin,
+                        windowFrameSize: window.frame.size,
+                        in: screen.visibleFrame
+                    )
+                )
+            }
+        }
+        window.makeKeyAndOrderFront(nil)
+        sender.activate(ignoringOtherApps: true)
+        return true
+    }
+}
+
+extension PsychoApplicationDelegate: UNUserNotificationCenterDelegate {
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound])
+    }
+}
+
+private enum PsychoWindowIdentifier {
+    static let main = NSUserInterfaceItemIdentifier("PsychoMainWindow")
+}
+
+private final class PsychoMainWindowDelegate: NSObject, NSWindowDelegate {
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        // Keep the dashboard recoverable from the Dock and the menu bar while the
+        // app remains running for schedules or an active focus session.
+        sender.orderOut(nil)
+        return false
     }
 }
 
@@ -93,6 +160,7 @@ private final class WindowPresentationState: ObservableObject {
     var dashboardFrame: NSRect?
     var dashboardStyleMask: NSWindow.StyleMask?
     var wasMiniWindow = false
+    let mainWindowDelegate = PsychoMainWindowDelegate()
 }
 
 struct ContentView: View {
@@ -104,17 +172,23 @@ struct ContentView: View {
     @ObservedObject var agentAccess: AgentAccessStore
     @Environment(\.openWindow) private var openWindow
     @State private var isShowingEndTimePicker = false
+    @State private var endTimeText = ""
+    @State private var isPomodoroModeEnabled = false
+    @State private var isRequestingPomodoroNotifications = false
+    @State private var isShowingPomodoroNotificationAlert = false
     @State private var isSessionDashboardRestored = false
+    @State private var isShowingSessionCompletionMessage = false
     @State private var pendingScheduledPrompt: ScheduledFocusOccurrence?
     @State private var queuedScheduledPrompts: [ScheduledFocusOccurrence] = []
     @StateObject private var windowPresentation = WindowPresentationState()
+    @FocusState private var isEndTimeFieldFocused: Bool
 
     private var displayedMode: StudyMode? {
         session.activeMode ?? modeStore.selectedMode
     }
 
     private var canStartSelectedMode: Bool {
-        modeStore.selectedMode != nil && session.canStartSession
+        modeStore.selectedMode != nil && (isPomodoroModeEnabled || session.canStartSession)
     }
 
     var body: some View {
@@ -138,7 +212,9 @@ struct ContentView: View {
         .onChange(of: session.isActive) { _, isActive in
             if !isActive {
                 isSessionDashboardRestored = false
+                isShowingSessionCompletionMessage = session.completedModeName != nil
             } else {
+                isPomodoroModeEnabled = session.isPomodoro
                 pendingScheduledPrompt = nil
                 queuedScheduledPrompts = []
             }
@@ -171,6 +247,18 @@ struct ContentView: View {
                 Text("\(scheduleModeName(for: occurrence)) is scheduled for \(occurrence.durationMinutes) minutes.")
             }
         }
+        .alert("Well done!", isPresented: $isShowingSessionCompletionMessage) {
+            Button("Nice!") {
+                session.clearCompletionMessage()
+            }
+        } message: {
+            Text("You did it — your \(session.completedModeName ?? "focus") session is complete.")
+        }
+        .alert("Notifications Needed", isPresented: $isShowingPomodoroNotificationAlert) {
+            Button("OK") {}
+        } message: {
+            Text("Allow notifications for Psycho in System Settings to use Pomodoro mode.")
+        }
     }
 
     private var dashboardView: some View {
@@ -181,16 +269,6 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     modeSection
                     calendarSection
-
-                    if let lastRestricted = session.lastRestrictedApplication {
-                        Label("Restricted: \(lastRestricted)", systemImage: "exclamationmark.triangle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.orange)
-                            .lineLimit(1)
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-                    }
                 }
                 .padding(20)
             }
@@ -218,10 +296,16 @@ struct ContentView: View {
                     Button {
                         isSessionDashboardRestored = true
                     } label: {
-                        Text(session.activeMode?.name ?? "Focus Session")
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .contentShape(Rectangle())
+                        HStack(spacing: 5) {
+                            if session.isPomodoro {
+                                Text("🍅")
+                                    .accessibilityLabel("Pomodoro")
+                            }
+                            Text(session.activeMode?.name ?? "Focus Session")
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                        }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Restore normal window")
@@ -229,7 +313,9 @@ struct ContentView: View {
 
                     Spacer(minLength: 6)
 
-                    Text(session.minutesRemainingText)
+                    Text(session.isPomodoro && session.isPaused
+                         ? "Break \(session.breakRemainingText)"
+                         : session.minutesRemainingText)
                         .font(.system(size: 17, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         // The accent-colored timer was too low-contrast against
@@ -283,11 +369,24 @@ struct ContentView: View {
             Spacer()
             Button {
                 session.prepareEndTime()
+                endTimeText = Self.endTimeInputFormatter.string(from: session.editableEndDate)
                 isShowingEndTimePicker = true
             } label: {
-                Text(session.selectedEndTimeText)
-                    .font(.system(size: 26, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
+                HStack(spacing: 5) {
+                    if isPomodoroModeEnabled || session.isPomodoro {
+                        Text("🍅")
+                            .accessibilityLabel("Pomodoro")
+                    }
+                    Text(isPomodoroModeEnabled && !session.isActive
+                         ? "25:00"
+                         : session.isPomodoro && session.isPaused
+                            ? session.breakRemainingText
+                            : session.isPomodoro
+                                ? session.timeRemainingText
+                                : session.selectedEndTimeText)
+                        .font(.system(size: 26, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Set session end time")
@@ -313,25 +412,33 @@ struct ContentView: View {
         if let mode = displayedMode {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("CURRENT MODE", systemImage: "square.grid.2x2")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 5) {
+                        Label("CURRENT MODE", systemImage: "square.grid.2x2")
+                        if isPomodoroModeEnabled || session.isPomodoro {
+                            Text("🍅")
+                                .accessibilityLabel("Pomodoro")
+                        }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
                     Spacer()
-                    Button {
-                        openWindow(id: "mode-manager")
-                    } label: {
-                        Label("Manage", systemImage: "slider.horizontal.3")
-                    }
-                    .buttonStyle(.borderless)
-                    Button {
-                        openWindow(id: "agent-access")
-                    } label: {
-                        Image(systemName: "point.3.connected.trianglepath.dotted")
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Open Agent Access")
-                    .help(agentAccess.isEnabled ? "Agent Access is enabled" : "Open Agent Access")
                     Menu {
+                        Button {
+                            openWindow(id: "mode-manager")
+                        } label: {
+                            Label("Manage Modes", systemImage: "slider.horizontal.3")
+                        }
+                        Button {
+                            openWindow(id: "agent-access")
+                        } label: {
+                            Label("Agent Access", systemImage: "point.3.connected.trianglepath.dotted")
+                        }
+                        if calendarReader.accessState == .notDetermined {
+                            Button(action: calendarReader.requestAccess) {
+                                Label("Connect Apple Calendar", systemImage: "calendar.badge.plus")
+                            }
+                        }
+                        Divider()
                         Button {
                             openWindow(id: "distraction-blocker")
                         } label: {
@@ -348,11 +455,16 @@ struct ContentView: View {
                             Label("Time Tracking", systemImage: "chart.bar.xaxis")
                         }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Image(systemName: "slider.horizontal.3")
+                            .frame(width: 28, height: 28)
                     }
                     .menuStyle(.borderlessButton)
-                    .accessibilityLabel("More focus features")
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel("Focus settings")
+                    .help(agentAccess.isEnabled ? "Focus settings; Agent Access is enabled" : "Focus settings")
                 }
+                .frame(maxWidth: .infinity)
 
                 Menu {
                     ForEach(modeStore.modes) { candidate in
@@ -450,7 +562,11 @@ struct ContentView: View {
                 Spacer()
                 Button("Start Session") {
                     if let mode = modeStore.selectedMode {
-                        session.start(mode: mode)
+                        if isPomodoroModeEnabled {
+                            session.startPomodoro(mode: mode)
+                        } else {
+                            session.start(mode: mode)
+                        }
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -465,36 +581,166 @@ struct ContentView: View {
 
     private var endTimePicker: some View {
         VStack(spacing: 14) {
-            Text("Session End Time")
-                .font(.headline)
-            HStack(spacing: 16) {
-                Button {
-                    session.adjustEndTime(by: -30)
-                } label: {
-                    Image(systemName: "minus.circle.fill")
+            Button(action: togglePomodoroMode) {
+                HStack(spacing: 12) {
+                    Text("🍅")
                         .font(.title2)
-                }
-                .buttonStyle(.plain)
+                        .frame(width: 40, height: 40)
+                        .background(.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
 
-                Text(session.selectedEndTimeText)
-                    .font(.system(size: 28, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .frame(minWidth: 84)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Pomodoro")
+                            .font(.headline)
+                        Text("25 min focus · 5 min break")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
 
-                Button {
-                    session.adjustEndTime(by: 30)
-                } label: {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.title2)
+                    Spacer(minLength: 8)
+
+                    if isRequestingPomodoroNotifications {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Image(systemName: isPomodoroModeEnabled ? "checkmark.circle.fill" : "circle")
+                            .font(.title2)
+                            .foregroundStyle(isPomodoroModeEnabled ? Color.accentColor : Color.secondary)
+                    }
                 }
-                .buttonStyle(.plain)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    isPomodoroModeEnabled ? Color.accentColor.opacity(0.09) : Color.secondary.opacity(0.06),
+                    in: RoundedRectangle(cornerRadius: 13)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 13)
+                        .strokeBorder(
+                            isPomodoroModeEnabled ? Color.accentColor.opacity(0.35) : Color.secondary.opacity(0.12),
+                            lineWidth: 1
+                        )
+                }
             }
-            Text("Adjust in 30-minute steps.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .accessibilityLabel("Pomodoro mode")
+            .accessibilityValue(isPomodoroModeEnabled ? "On" : "Off")
+            .disabled(session.isActive || isRequestingPomodoroNotifications)
+
+            if isPomodoroModeEnabled {
+                Text("Repeats automatically until you stop the session.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text("Session End Time")
+                    .font(.headline)
+                HStack(spacing: 18) {
+                    Button {
+                        adjustEndTime(by: -15)
+                    } label: {
+                        Image(systemName: "minus.circle.fill")
+                            .font(.system(size: 30))
+                            .frame(width: 44, height: 54)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(session.isActive)
+
+                    TextField("HH:mm", text: $endTimeText)
+                        .font(.system(size: 32, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .multilineTextAlignment(.center)
+                        .textFieldStyle(.plain)
+                        .focused($isEndTimeFieldFocused)
+                        .accessibilityLabel("Session end time")
+                        .onSubmit(commitEndTimeInput)
+                        .frame(width: 145, height: 58)
+                        .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+                        .disabled(session.isActive)
+                        .onChange(of: session.editableEndDate) { _, newDate in
+                            if !isEndTimeFieldFocused {
+                                endTimeText = Self.endTimeInputFormatter.string(from: newDate)
+                            }
+                        }
+
+                    Button {
+                        adjustEndTime(by: 15)
+                    } label: {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.system(size: 30))
+                            .frame(width: 44, height: 54)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(session.isActive)
+                }
+                Text("Choose a time or adjust in 15-minute steps.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(20)
+        .onAppear {
+            endTimeText = Self.endTimeInputFormatter.string(from: session.editableEndDate)
+        }
+        .onDisappear(perform: commitEndTimeInput)
     }
+
+    private func togglePomodoroMode() {
+        guard !session.isActive, !isRequestingPomodoroNotifications else { return }
+        guard !isPomodoroModeEnabled else {
+            isPomodoroModeEnabled = false
+            return
+        }
+        isRequestingPomodoroNotifications = true
+        Task {
+            let authorized = await FocusSessionController.requestPomodoroNotificationAuthorization()
+            isRequestingPomodoroNotifications = false
+            if authorized {
+                isPomodoroModeEnabled = true
+            } else {
+                isShowingPomodoroNotificationAlert = true
+            }
+        }
+    }
+
+    private func adjustEndTime(by minutes: Int) {
+        commitEndTimeInput()
+        session.adjustEndTime(by: minutes)
+        endTimeText = Self.endTimeInputFormatter.string(from: session.editableEndDate)
+    }
+
+    private func commitEndTimeInput() {
+        let formatter = Self.endTimeInputFormatter
+        guard let enteredTime = formatter.date(from: endTimeText),
+              formatter.string(from: enteredTime) == endTimeText
+        else {
+            endTimeText = formatter.string(from: session.editableEndDate)
+            return
+        }
+
+        let calendar = Calendar.current
+        let hour = calendar.component(.hour, from: enteredTime)
+        let minute = calendar.component(.minute, from: enteredTime)
+        guard let selectedDate = calendar.date(
+            bySettingHour: hour,
+            minute: minute,
+            second: 0,
+            of: session.editableEndDate
+        ) else {
+            endTimeText = formatter.string(from: session.editableEndDate)
+            return
+        }
+        session.setEndTime(selectedDate)
+        endTimeText = formatter.string(from: session.editableEndDate)
+    }
+
+    private static let endTimeInputFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm"
+        formatter.isLenient = false
+        return formatter
+    }()
 
     private var scheduledPromptPresentation: Binding<Bool> {
         Binding(
@@ -570,8 +816,9 @@ struct ContentView: View {
                 Text("macOS requires Calendar Full Access to read events. Psycho only reads today’s schedule; events stay on this Mac and are never saved.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                Button("Connect Apple Calendar", action: calendarReader.requestAccess)
-                    .buttonStyle(.bordered)
+                Text("Connect Apple Calendar from Psycho settings to show today’s events here.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             case .denied:
                 Text("Calendar access is unavailable. To connect it, allow Psycho to access Calendars in System Settings, then reopen the app.")
                     .font(.footnote)
@@ -613,9 +860,13 @@ struct MenuBarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(session.isActive ? "Study session active" : "No active session")
+            Text(session.isActive
+                 ? session.isPomodoro && session.isPaused ? "Pomodoro break" : "Study session active"
+                 : "No active session")
                 .font(.headline)
-            Text(session.timeRemainingText)
+            Text(session.isPomodoro && session.isPaused
+                 ? session.breakRemainingText
+                 : session.timeRemainingText)
                 .font(.title2.monospacedDigit())
             Divider()
             if session.isActive {
@@ -646,7 +897,7 @@ struct MenuBarView: View {
     }
 }
 
-enum PsychoWindowPlacement {
+enum FocusWindowPlacement {
     static let dashboardContentSize = NSSize(width: 420, height: 500)
     static let miniContentSize = NSSize(width: 248, height: 56)
     static let screenInset: CGFloat = 12
@@ -699,8 +950,10 @@ private struct FixedWindowConfiguration: NSViewRepresentable {
 
     private func configure(_ window: NSWindow?) {
         guard let window else { return }
-        let fixedSize = isMiniWindow ? PsychoWindowPlacement.miniContentSize : PsychoWindowPlacement.dashboardContentSize
+        let fixedSize = isMiniWindow ? FocusWindowPlacement.miniContentSize : FocusWindowPlacement.dashboardContentSize
         window.title = "Psycho"
+        window.identifier = PsychoWindowIdentifier.main
+        window.delegate = presentation.mainWindowDelegate
 
         if isMiniWindow, !presentation.wasMiniWindow {
             if presentation.dashboardFrame == nil {
@@ -752,7 +1005,7 @@ private struct FixedWindowConfiguration: NSViewRepresentable {
     private func moveMiniWindowToTopRight(_ window: NSWindow) {
         guard let screen = window.screen ?? NSScreen.main else { return }
         window.setFrameOrigin(
-            PsychoWindowPlacement.topRightOrigin(
+            FocusWindowPlacement.topRightOrigin(
                 windowFrameSize: window.frame.size,
                 in: screen.visibleFrame
             )
@@ -768,7 +1021,7 @@ private struct FixedWindowConfiguration: NSViewRepresentable {
         if let previousFrame = presentation.dashboardFrame,
            let screen = NSScreen.screens.first(where: { $0.frame.intersects(previousFrame) }) ?? window.screen ?? NSScreen.main {
             window.setFrameOrigin(
-                PsychoWindowPlacement.visibleOrigin(
+                FocusWindowPlacement.visibleOrigin(
                     for: previousFrame.origin,
                     windowFrameSize: window.frame.size,
                     in: screen.visibleFrame
@@ -776,7 +1029,7 @@ private struct FixedWindowConfiguration: NSViewRepresentable {
             )
         } else if let screen = window.screen ?? NSScreen.main {
             window.setFrameOrigin(
-                PsychoWindowPlacement.centeredOrigin(
+                FocusWindowPlacement.centeredOrigin(
                     windowFrameSize: window.frame.size,
                     in: screen.visibleFrame
                 )

@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import UserNotifications
 
 // All mutations occur through the main run loop: SwiftUI actions, a scheduled
 // main-run-loop timer, and NSWorkspace observers registered with `.main`.
@@ -18,15 +19,18 @@ final class FocusSessionController: ObservableObject {
 
     @Published private(set) var isActive = false
     @Published private(set) var remainingSeconds = 0
-    @Published private(set) var lastRestrictedApplication: String?
     @Published private(set) var activeMode: StudyMode?
     @Published private(set) var isPaused = false
     @Published private(set) var breakRemainingSeconds = 0
+    @Published private(set) var isPomodoro = false
     @Published private(set) var selectedEndDate: Date?
     @Published private(set) var suggestedEndDate: Date
+    /// Kept in memory only long enough for the dashboard to acknowledge a completed session.
+    @Published private(set) var completedModeName: String?
 
     private var sessionLength = 1
     private var sessionEndDate: Date?
+    private var isPomodoroCycleBreak = false
     private var ticker: Timer?
     private var suggestedEndTimeTicker: Timer?
     private var observers: [NSObjectProtocol] = []
@@ -65,6 +69,33 @@ final class FocusSessionController: ObservableObject {
         endDateForSession > Date()
     }
 
+    var editableEndDate: Date {
+        endDateForSession
+    }
+
+    static let pomodoroFocusSeconds = 25 * 60
+    static let pomodoroBreakSeconds = 5 * 60
+
+    static func requestPomodoroNotificationAuthorization() async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        switch settings.authorizationStatus {
+        case .authorized, .provisional:
+            return true
+        case .notDetermined:
+            do {
+                return try await center.requestAuthorization(options: [.alert, .sound])
+            } catch {
+                NSLog("Unable to request Pomodoro notification authorization: %@", error.localizedDescription)
+                return false
+            }
+        case .denied, .ephemeral:
+            return false
+        @unknown default:
+            return false
+        }
+    }
+
     init(timeTracking: TimeTrackingStore? = nil) {
         self.timeTracking = timeTracking
         suggestedEndDate = Self.nextWholeHour(after: Date())
@@ -77,16 +108,26 @@ final class FocusSessionController: ObservableObject {
         _ = start(mode: mode, endingAt: endDateForSession)
     }
 
+    func startPomodoro(mode: StudyMode) {
+        _ = start(
+            mode: mode,
+            endingAt: Date().addingTimeInterval(TimeInterval(Self.pomodoroFocusSeconds)),
+            isPomodoro: true
+        )
+    }
+
     @discardableResult
-    func start(mode: StudyMode, endingAt endDate: Date) -> Bool {
+    func start(mode: StudyMode, endingAt endDate: Date, isPomodoro: Bool = false) -> Bool {
         guard !isActive else { return false }
         let now = Date()
         guard endDate > now else { return false }
         activeMode = mode
+        self.isPomodoro = isPomodoro
+        isPomodoroCycleBreak = false
         sessionEndDate = endDate
         sessionLength = max(secondsRemaining(until: endDate, from: now), 1)
         remainingSeconds = sessionLength
-        lastRestrictedApplication = nil
+        completedModeName = nil
         isActive = true
         timeTracking?.start(mode: mode, at: now)
         lastTrackingCheckpoint = now
@@ -99,6 +140,10 @@ final class FocusSessionController: ObservableObject {
 
     func stop(reason: StopReason = .user) {
         guard isActive else { return }
+        let modeName = activeMode?.name
+        if reason == .completed {
+            completedModeName = modeName
+        }
         timeTracking?.finish(reason: trackingEndReason(for: reason), at: Date())
         lastTrackingCheckpoint = nil
         ticker?.invalidate()
@@ -111,8 +156,16 @@ final class FocusSessionController: ObservableObject {
         refreshSuggestedEndTime()
         isPaused = false
         breakRemainingSeconds = 0
+        isPomodoro = false
+        isPomodoroCycleBreak = false
         defaults.set(false, forKey: "focusModeSessionActive")
-        if reason == .completed { remainingSeconds = 0 }
+        if reason == .completed {
+            remainingSeconds = 0
+        }
+    }
+
+    func clearCompletionMessage() {
+        completedModeName = nil
     }
 
     private func startTicker() {
@@ -127,7 +180,11 @@ final class FocusSessionController: ObservableObject {
     private func handleTicker() {
         if isPaused {
             if breakRemainingSeconds <= 1 {
-                resumeRestrictions()
+                if isPomodoroCycleBreak {
+                    startNextPomodoroCycle()
+                } else {
+                    resumeRestrictions()
+                }
             } else {
                 breakRemainingSeconds -= 1
             }
@@ -148,8 +205,20 @@ final class FocusSessionController: ObservableObject {
         self.selectedEndDate = adjustedDate
     }
 
+    func setEndTime(_ date: Date) {
+        guard !isActive else { return }
+        if date > Date() {
+            selectedEndDate = date
+        } else {
+            selectedEndDate = Calendar.current.date(byAdding: .day, value: 1, to: date)
+        }
+    }
+
     private func updateCountdown() {
         guard let sessionEndDate else { return }
+        if isPaused && isPomodoroCycleBreak {
+            return
+        }
         let now = Date()
         if !isPaused,
            let lastTrackingCheckpoint,
@@ -160,7 +229,52 @@ final class FocusSessionController: ObservableObject {
         let seconds = secondsRemaining(until: sessionEndDate, from: now)
         remainingSeconds = seconds
         if seconds == 0 {
-            stop(reason: .completed)
+            if isPomodoro {
+                beginPomodoroBreak(at: now)
+            } else {
+                stop(reason: .completed)
+            }
+        }
+    }
+
+    private func beginPomodoroBreak(at date: Date) {
+        timeTracking?.pause(at: date)
+        lastTrackingCheckpoint = date
+        removeWorkspaceObservers()
+        isPaused = true
+        isPomodoroCycleBreak = true
+        breakRemainingSeconds = Self.pomodoroBreakSeconds
+        sendPomodoroBreakNotification()
+    }
+
+    private func startNextPomodoroCycle() {
+        let now = Date()
+        timeTracking?.resume(at: now)
+        lastTrackingCheckpoint = now
+        isPaused = false
+        isPomodoroCycleBreak = false
+        breakRemainingSeconds = 0
+        sessionEndDate = now.addingTimeInterval(TimeInterval(Self.pomodoroFocusSeconds))
+        sessionLength = Self.pomodoroFocusSeconds
+        remainingSeconds = Self.pomodoroFocusSeconds
+        installWorkspaceObservers()
+        restrictCurrentlyRunningApplications()
+    }
+
+    private func sendPomodoroBreakNotification() {
+        let content = UNMutableNotificationContent()
+        content.title = "Pomodoro complete"
+        content.body = "Take a 5-minute break. Your next 25-minute focus session will start automatically."
+        content.sound = .default
+        let request = UNNotificationRequest(
+            identifier: "pomodoro-break-\(UUID().uuidString)",
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error {
+                NSLog("Unable to send Pomodoro break notification: %@", error.localizedDescription)
+            }
         }
     }
 
@@ -216,6 +330,10 @@ final class FocusSessionController: ObservableObject {
 
     func resumeRestrictions() {
         guard isActive, isPaused else { return }
+        if isPomodoroCycleBreak {
+            startNextPomodoroCycle()
+            return
+        }
         let now = Date()
         timeTracking?.resume(at: now)
         lastTrackingCheckpoint = now
@@ -265,7 +383,6 @@ final class FocusSessionController: ObservableObject {
     private func restrictIfNeeded(_ app: NSRunningApplication) {
         guard shouldRestrict(app) else { return }
         let applicationName = app.localizedName ?? app.bundleIdentifier ?? "Unknown application"
-        lastRestrictedApplication = applicationName
 
         // Hiding is reversible and protects unsaved work. A normal terminate request may
         // present the application's own save dialog. This app never uses forceTerminate().
@@ -284,8 +401,8 @@ final class FocusSessionController: ObservableObject {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Psycho blocked \(applicationName)"
-        alert.informativeText = "\(focusReminder)\n\nYour focus session is active. The app was hidden and asked to quit. macOS cannot prevent another user app from launching without device-management controls, so Psycho responds as soon as it detects it."
+        alert.messageText = "Focus blocked \(applicationName)"
+        alert.informativeText = "\(focusReminder)\n\nYour focus session is active. The app was hidden and asked to quit. macOS cannot prevent another user app from launching without device-management controls, so Focus responds as soon as it detects it."
         alert.addButton(withTitle: "Return to Focus")
         alert.addButton(withTitle: "Emergency Stop")
 

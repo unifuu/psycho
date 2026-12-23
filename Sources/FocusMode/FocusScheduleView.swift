@@ -130,14 +130,14 @@ struct FocusScheduleView: View {
                 .pickerStyle(.radioGroup)
 
                 if schedule.action == .automatic {
-                    Label("Psycho starts this session only when it is running and no other focus session is active.", systemImage: "exclamationmark.triangle")
+                    Label("Focus starts this session only when it is running and no other focus session is active.", systemImage: "exclamationmark.triangle")
                         .font(.footnote)
                         .foregroundStyle(.orange)
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
                 } else {
-                    Label("At the scheduled time, Psycho asks before it starts a session.", systemImage: "bell")
+                    Label("At the scheduled time, Focus asks before it starts a session.", systemImage: "bell")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

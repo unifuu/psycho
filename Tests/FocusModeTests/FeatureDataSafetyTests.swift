@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import FocusMode
+@testable import PsychoMode
 
 final class FeatureDataSafetyTests: XCTestCase {
     func testLegacyModeConfigurationDecodesWithoutBrowserRules() throws {

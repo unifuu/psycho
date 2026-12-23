@@ -1,11 +1,11 @@
 import AppKit
 import Foundation
 import XCTest
-@testable import FocusMode
+@testable import PsychoMode
 
 final class ConnectorSafetyTests: XCTestCase {
     func testMiniWindowPlacementUsesTheTopRightOfTheVisibleScreen() {
-        let origin = PsychoWindowPlacement.topRightOrigin(
+        let origin = FocusWindowPlacement.topRightOrigin(
             windowFrameSize: NSSize(width: 248, height: 80),
             in: NSRect(x: 0, y: 0, width: 1_440, height: 900)
         )
@@ -15,7 +15,7 @@ final class ConnectorSafetyTests: XCTestCase {
     }
 
     func testRestoredDashboardOriginStaysVisibleAfterScreenChanges() {
-        let origin = PsychoWindowPlacement.visibleOrigin(
+        let origin = FocusWindowPlacement.visibleOrigin(
             for: NSPoint(x: -900, y: 2_000),
             windowFrameSize: NSSize(width: 420, height: 524),
             in: NSRect(x: 0, y: 0, width: 1_440, height: 900)
@@ -26,7 +26,7 @@ final class ConnectorSafetyTests: XCTestCase {
     }
 
     func testDashboardFallbackOriginIsCenteredOnTheVisibleScreen() {
-        let origin = PsychoWindowPlacement.centeredOrigin(
+        let origin = FocusWindowPlacement.centeredOrigin(
             windowFrameSize: NSSize(width: 420, height: 524),
             in: NSRect(x: 0, y: 0, width: 1_440, height: 900)
         )

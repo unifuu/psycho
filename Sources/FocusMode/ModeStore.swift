@@ -14,7 +14,7 @@ struct StudyMode: Codable, Hashable, Identifiable {
     var name: String
     var allowedApplications: [FocusApplication]
     /// Domains exported to the opt-in browser companion for this mode. These
-    /// values are intentionally limited to domain names; Psycho never records
+    /// values are intentionally limited to domain names; Focus never records
     /// visited URLs or browsing history.
     var blockedDomains: [String]
 
@@ -46,7 +46,7 @@ struct StudyMode: Codable, Hashable, Identifiable {
     }
 }
 
-struct PsychoConfiguration: Codable {
+struct FocusConfiguration: Codable {
     var version: Int
     var selectedModeID: UUID
     var modes: [StudyMode]
@@ -54,7 +54,7 @@ struct PsychoConfiguration: Codable {
 
 @MainActor
 final class ModeStore: ObservableObject {
-    @Published private(set) var configuration: PsychoConfiguration
+    @Published private(set) var configuration: FocusConfiguration
     @Published var selectedModeID: UUID {
         didSet { save() }
     }
@@ -137,7 +137,7 @@ final class ModeStore: ObservableObject {
             .appendingPathComponent("config.json")
     }
 
-    private static func seedConfiguration() -> PsychoConfiguration? {
+    private static func seedConfiguration() -> FocusConfiguration? {
         let candidates = [
             Bundle.main.url(forResource: "config", withExtension: "json"),
             URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("config.json")
@@ -145,12 +145,12 @@ final class ModeStore: ObservableObject {
         return candidates.lazy.compactMap(loadConfiguration).first
     }
 
-    private static func loadConfiguration(from url: URL) -> PsychoConfiguration? {
+    private static func loadConfiguration(from url: URL) -> FocusConfiguration? {
         guard let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(PsychoConfiguration.self, from: data)
+        return try? JSONDecoder().decode(FocusConfiguration.self, from: data)
     }
 
-    private static func normalized(_ loadedConfiguration: PsychoConfiguration) -> PsychoConfiguration {
+    private static func normalized(_ loadedConfiguration: FocusConfiguration) -> FocusConfiguration {
         var configuration = loadedConfiguration
         configuration.version = 4
         configuration.modes = configuration.modes.map(normalizedMode)
@@ -177,13 +177,13 @@ final class ModeStore: ObservableObject {
         FocusApplication(name: "Obsidian", bundleIdentifier: "md.obsidian")
     ]
 
-    private static func defaultConfiguration() -> PsychoConfiguration {
+    private static func defaultConfiguration() -> FocusConfiguration {
         let mode = StudyMode(
             id: UUID(uuidString: "4D92E89A-817A-4D5D-8B10-6757A2CB74A8")!,
             name: "Japanese Study",
             allowedApplications: defaultApplications
         )
-        return PsychoConfiguration(version: 4, selectedModeID: mode.id, modes: [mode])
+        return FocusConfiguration(version: 4, selectedModeID: mode.id, modes: [mode])
     }
 }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Sanitizes the deliberately small website-rule surface that Psycho shares
+/// Sanitizes the deliberately small website-rule surface that Focus shares
 /// with its opt-in browser companion. A rule is a domain, not a full URL, so
 /// no paths, query strings, or browsing history are persisted.
 enum WebsiteRule {

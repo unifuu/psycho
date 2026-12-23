@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Psycho Focus Blocker",
+  "name": "Psycho Browser Blocker",
   "version": "0.1.0",
   "description": "An opt-in, declarative blocker for Psycho focus-domain rules.",
   "permissions": [
@@ -17,7 +17,7 @@
     ]
   },
   "action": {
-    "default_title": "Psycho Focus Blocker"
+    "default_title": "Psycho Browser Blocker"
   },
   "options_ui": {
     "page": "options.html",

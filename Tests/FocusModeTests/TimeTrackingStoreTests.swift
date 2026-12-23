@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import FocusMode
+@testable import PsychoMode
 
 @MainActor
 final class TimeTrackingStoreTests: XCTestCase {

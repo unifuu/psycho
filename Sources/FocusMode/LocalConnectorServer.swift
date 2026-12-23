@@ -205,7 +205,7 @@ final class LocalConnectorServer: ObservableObject {
             response = mcpSuccess(id: requestID, result: [
                 "protocolVersion": ConnectorRequestValidation.mcpProtocolVersion,
                 "capabilities": ["tools": [:]],
-                "serverInfo": ["name": "psycho", "version": "0.1.0"]
+                "serverInfo": ["name": "focus", "version": "0.1.0"]
             ])
         case "notifications/initialized":
             guard request.headers["mcp-protocol-version"] == ConnectorRequestValidation.mcpProtocolVersion else {
@@ -541,7 +541,7 @@ enum ConnectorSpecification {
             "info": [
                 "title": "Psycho Agent Control API",
                 "version": "0.1.0",
-                "description": "A local-only, user-authorized API for starting a Psycho focus session."
+                "description": "A local-only, user-authorized API for starting a focus session."
             ],
             "servers": [["url": "/", "description": "Use the origin that served this OpenAPI document."]],
             "components": [
@@ -669,19 +669,19 @@ enum ConnectorSpecification {
     static let mcpTools: [[String: Any]] = [
         [
             "name": "psycho_list_modes",
-            "description": "List Psycho focus mode IDs and names. This is read-only and does not reveal allowlisted apps or Calendar data.",
+            "description": "List focus mode IDs and names. This is read-only and does not reveal allowlisted apps or Calendar data.",
             "inputSchema": ["type": "object", "properties": [:]],
             "annotations": ["readOnlyHint": true, "destructiveHint": false, "idempotentHint": true]
         ],
         [
             "name": "psycho_get_session_status",
-            "description": "Get the current Psycho focus-session state. This is read-only.",
+            "description": "Get the current focus-session state. This is read-only.",
             "inputSchema": ["type": "object", "properties": [:]],
             "annotations": ["readOnlyHint": true, "destructiveHint": false, "idempotentHint": true]
         ],
         [
             "name": "psycho_start_session",
-            "description": "Sensitive write: start an inactive Psycho focus session for a configured mode. Ask the user to approve the exact mode and duration before calling.",
+            "description": "Sensitive write: start an inactive focus session for a configured mode. Ask the user to approve the exact mode and duration before calling.",
             "inputSchema": [
                 "type": "object",
                 "required": ["mode_id", "duration_minutes"],

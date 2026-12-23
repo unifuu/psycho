@@ -37,7 +37,7 @@ final class AgentAccessStore: ObservableObject {
         if readToken() == nil, storeToken(makeToken()) == nil {
             isEnabled = false
             defaults.set(false, forKey: enabledKey)
-            errorMessage = "Psycho could not create a secure local access token."
+            errorMessage = "Focus could not create a secure local access token."
             return
         }
 
@@ -54,7 +54,7 @@ final class AgentAccessStore: ObservableObject {
         guard isEnabled else { return nil }
         let token = makeToken()
         guard storeToken(token) != nil else {
-            errorMessage = "Psycho could not replace the secure local access token."
+            errorMessage = "Focus could not replace the secure local access token."
             return nil
         }
         tokenGeneration = UUID()

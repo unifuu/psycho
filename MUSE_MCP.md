@@ -80,7 +80,7 @@ Do not claim that a relay is secure merely because it has a public URL. Use a pr
 All API endpoints except `GET /openapi.json` require:
 
 ```http
-Authorization: Bearer YOUR_PSYCHO_CONNECTOR_TOKEN
+Authorization: Bearer YOUR_FOCUS_CONNECTOR_TOKEN
 ```
 
 ### `GET /`
@@ -144,7 +144,7 @@ The MCP HTTP endpoint is:
 POST /mcp
 ```
 
-It uses the same bearer token. It supports `initialize`, `ping`, `tools/list`, and `tools/call`, plus `notifications/initialized`. After `initialize`, a client must send `MCP-Protocol-Version: 2025-06-18`. Psycho rejects browser-style `Origin` headers to protect its local endpoint from DNS-rebinding attacks, so a relay must not add one.
+The MCP tool names retain their original identifiers for compatibility with existing clients. The endpoint uses the same bearer token. It supports `initialize`, `ping`, `tools/list`, and `tools/call`, plus `notifications/initialized`. After `initialize`, a client must send `MCP-Protocol-Version: 2025-06-18`. Psycho rejects browser-style `Origin` headers to protect its local endpoint from DNS-rebinding attacks, so a relay must not add one.
 
 | MCP tool | Inputs | Classification |
 | --- | --- | --- |
