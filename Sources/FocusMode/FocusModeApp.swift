@@ -259,6 +259,21 @@ struct ContentView: View {
         } message: {
             Text("Allow notifications for Psycho in System Settings to use Pomodoro mode.")
         }
+        .alert("Are you ready for the next session?", isPresented: pomodoroBreakPromptPresentation) {
+            Button("Yes") {
+                session.confirmPomodoroBreakFinished()
+            }
+            Button("Give me 1 min", role: .cancel) {
+                session.deferPomodoroBreak()
+            }
+        }
+    }
+
+    private var pomodoroBreakPromptPresentation: Binding<Bool> {
+        Binding(
+            get: { session.isAwaitingPomodoroBreakConfirmation },
+            set: { _ in }
+        )
     }
 
     private var dashboardView: some View {
@@ -288,42 +303,60 @@ struct ContentView: View {
 
             VStack(spacing: 5) {
                 HStack(spacing: 8) {
-                    Circle()
-                        .fill(activityColor)
-                        .frame(width: 7, height: 7)
-                        .accessibilityHidden(true)
-
-                    Button {
-                        isSessionDashboardRestored = true
-                    } label: {
-                        HStack(spacing: 5) {
-                            if session.isPomodoro {
-                                Text("🍅")
-                                    .accessibilityLabel("Pomodoro")
-                            }
-                            Text(session.activeMode?.name ?? "Focus Session")
-                                .font(.subheadline.weight(.semibold))
-                                .lineLimit(1)
+                    if session.isPomodoro && session.isPaused {
+                        Button {
+                            isSessionDashboardRestored = true
+                        } label: {
+                            Text("🍅")
+                                .accessibilityLabel("Pomodoro")
                         }
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Restore normal window")
+                        .help("Restore normal window")
+
+                        Spacer(minLength: 6)
+
+                        Text("Break \(session.breakRemainingText)")
+                            .font(.system(size: 17, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(activityColor.opacity(0.14), in: Capsule())
+                    } else {
+                        Circle()
+                            .fill(activityColor)
+                            .frame(width: 7, height: 7)
+                            .accessibilityHidden(true)
+
+                        Button {
+                            isSessionDashboardRestored = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                if session.isPomodoro {
+                                    Text("🍅")
+                                        .accessibilityLabel("Pomodoro")
+                                }
+                                Text(session.activeMode?.name ?? "Focus Session")
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(1)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Restore normal window")
+                        .help("Restore normal window")
+
+                        Spacer(minLength: 6)
+
+                        Text(session.minutesRemainingText)
+                            .font(.system(size: 17, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(activityColor.opacity(0.14), in: Capsule())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Restore normal window")
-                    .help("Restore normal window")
-
-                    Spacer(minLength: 6)
-
-                    Text(session.isPomodoro && session.isPaused
-                         ? "Break \(session.breakRemainingText)"
-                         : session.minutesRemainingText)
-                        .font(.system(size: 17, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        // The accent-colored timer was too low-contrast against
-                        // its translucent capsule, especially for the green tint.
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(activityColor.opacity(0.14), in: Capsule())
                 }
 
                 GeometryReader { geometry in
@@ -387,9 +420,19 @@ struct ContentView: View {
                         .font(.system(size: 26, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                 }
+                .padding(.horizontal, !session.isActive && !isPomodoroModeEnabled ? 8 : 0)
+                .padding(.vertical, !session.isActive && !isPomodoroModeEnabled ? 4 : 0)
+                .overlay {
+                    if !session.isActive && !isPomodoroModeEnabled {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1)
+                    }
+                }
             }
             .buttonStyle(.plain)
+            .focusEffectDisabled()
             .accessibilityLabel("Set session end time")
+            .help("Click to edit session time")
             .popover(isPresented: $isShowingEndTimePicker, arrowEdge: .bottom) {
                 endTimePicker
             }

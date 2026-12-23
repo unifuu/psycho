@@ -22,6 +22,7 @@ final class FocusSessionController: ObservableObject {
     @Published private(set) var activeMode: StudyMode?
     @Published private(set) var isPaused = false
     @Published private(set) var breakRemainingSeconds = 0
+    @Published private(set) var isAwaitingPomodoroBreakConfirmation = false
     @Published private(set) var isPomodoro = false
     @Published private(set) var selectedEndDate: Date?
     @Published private(set) var suggestedEndDate: Date
@@ -124,6 +125,7 @@ final class FocusSessionController: ObservableObject {
         activeMode = mode
         self.isPomodoro = isPomodoro
         isPomodoroCycleBreak = false
+        isAwaitingPomodoroBreakConfirmation = false
         sessionEndDate = endDate
         sessionLength = max(secondsRemaining(until: endDate, from: now), 1)
         remainingSeconds = sessionLength
@@ -156,6 +158,7 @@ final class FocusSessionController: ObservableObject {
         refreshSuggestedEndTime()
         isPaused = false
         breakRemainingSeconds = 0
+        isAwaitingPomodoroBreakConfirmation = false
         isPomodoro = false
         isPomodoroCycleBreak = false
         defaults.set(false, forKey: "focusModeSessionActive")
@@ -179,12 +182,17 @@ final class FocusSessionController: ObservableObject {
 
     private func handleTicker() {
         if isPaused {
-            if breakRemainingSeconds <= 1 {
-                if isPomodoroCycleBreak {
-                    startNextPomodoroCycle()
-                } else {
-                    resumeRestrictions()
+            if isPomodoroCycleBreak {
+                if !isAwaitingPomodoroBreakConfirmation {
+                    if breakRemainingSeconds <= 1 {
+                        breakRemainingSeconds = 0
+                        isAwaitingPomodoroBreakConfirmation = true
+                    } else {
+                        breakRemainingSeconds -= 1
+                    }
                 }
+            } else if breakRemainingSeconds <= 1 {
+                resumeRestrictions()
             } else {
                 breakRemainingSeconds -= 1
             }
@@ -244,6 +252,7 @@ final class FocusSessionController: ObservableObject {
         isPaused = true
         isPomodoroCycleBreak = true
         breakRemainingSeconds = Self.pomodoroBreakSeconds
+        isAwaitingPomodoroBreakConfirmation = false
         sendPomodoroBreakNotification()
     }
 
@@ -254,6 +263,7 @@ final class FocusSessionController: ObservableObject {
         isPaused = false
         isPomodoroCycleBreak = false
         breakRemainingSeconds = 0
+        isAwaitingPomodoroBreakConfirmation = false
         sessionEndDate = now.addingTimeInterval(TimeInterval(Self.pomodoroFocusSeconds))
         sessionLength = Self.pomodoroFocusSeconds
         remainingSeconds = Self.pomodoroFocusSeconds
@@ -264,7 +274,7 @@ final class FocusSessionController: ObservableObject {
     private func sendPomodoroBreakNotification() {
         let content = UNMutableNotificationContent()
         content.title = "Pomodoro complete"
-        content.body = "Take a 5-minute break. Your next 25-minute focus session will start automatically."
+        content.body = "Take a 5-minute break. Psycho will ask when you are ready to start the next focus session."
         content.sound = .default
         let request = UNNotificationRequest(
             identifier: "pomodoro-break-\(UUID().uuidString)",
@@ -341,6 +351,17 @@ final class FocusSessionController: ObservableObject {
         breakRemainingSeconds = 0
         installWorkspaceObservers()
         restrictCurrentlyRunningApplications()
+    }
+
+    func confirmPomodoroBreakFinished() {
+        guard isAwaitingPomodoroBreakConfirmation else { return }
+        startNextPomodoroCycle()
+    }
+
+    func deferPomodoroBreak() {
+        guard isAwaitingPomodoroBreakConfirmation else { return }
+        isAwaitingPomodoroBreakConfirmation = false
+        breakRemainingSeconds = 60
     }
 
     private func installWorkspaceObservers() {
