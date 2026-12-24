@@ -31,6 +31,7 @@ final class FocusSessionController: ObservableObject {
 
     private var sessionLength = 1
     private var sessionEndDate: Date?
+    private var pomodoroSessionEndDate: Date?
     private var isPomodoroCycleBreak = false
     private var ticker: Timer?
     private var suggestedEndTimeTicker: Timer?
@@ -76,6 +77,7 @@ final class FocusSessionController: ObservableObject {
 
     static let pomodoroFocusSeconds = 25 * 60
     static let pomodoroBreakSeconds = 5 * 60
+    static let pomodoroSessionSeconds = 60 * 60
 
     static func requestPomodoroNotificationAuthorization() async -> Bool {
         let center = UNUserNotificationCenter.current()
@@ -126,6 +128,9 @@ final class FocusSessionController: ObservableObject {
         self.isPomodoro = isPomodoro
         isPomodoroCycleBreak = false
         isAwaitingPomodoroBreakConfirmation = false
+        pomodoroSessionEndDate = isPomodoro
+            ? now.addingTimeInterval(TimeInterval(Self.pomodoroSessionSeconds))
+            : nil
         sessionEndDate = endDate
         sessionLength = max(secondsRemaining(until: endDate, from: now), 1)
         remainingSeconds = sessionLength
@@ -154,6 +159,7 @@ final class FocusSessionController: ObservableObject {
         isActive = false
         activeMode = nil
         sessionEndDate = nil
+        pomodoroSessionEndDate = nil
         selectedEndDate = nil
         refreshSuggestedEndTime()
         isPaused = false
@@ -181,6 +187,10 @@ final class FocusSessionController: ObservableObject {
     }
 
     private func handleTicker() {
+        if let pomodoroSessionEndDate, pomodoroSessionEndDate <= Date() {
+            stop(reason: .completed)
+            return
+        }
         if isPaused {
             if isPomodoroCycleBreak {
                 if !isAwaitingPomodoroBreakConfirmation {
@@ -258,6 +268,10 @@ final class FocusSessionController: ObservableObject {
 
     private func startNextPomodoroCycle() {
         let now = Date()
+        if let pomodoroSessionEndDate, pomodoroSessionEndDate <= now {
+            stop(reason: .completed)
+            return
+        }
         timeTracking?.resume(at: now)
         lastTrackingCheckpoint = now
         isPaused = false

@@ -671,7 +671,7 @@ struct ContentView: View {
             .disabled(session.isActive || isRequestingPomodoroNotifications)
 
             if isPomodoroModeEnabled {
-                Text("Repeats automatically until you stop the session.")
+                Text("Runs for up to 1 hour total, including breaks.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
